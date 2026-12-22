@@ -1,9 +1,11 @@
 # csv.jq - CSV text for --csv, from the page's data model (model.json). Usage: jq -j --arg kind inventory|pending|insights_findings|parameters|baseline -f csv.jq
 # Same columns, order and escaping as the page's "Export CSV" buttons (lib/explorer_template.html, csvText()):
 #   UTF-8 BOM, CRLF line ends, RFC 4180 quoting (a field with , " CR or LF is wrapped in "..." with "" for ")
+#   leading-zero numbers such as AWS account ids 077539374103 are written as ="077539374103" so Excel keeps the 0
 #   and a spreadsheet formula guard: a cell starting with = + - @ TAB or CR gets a leading ' (plain numbers are left alone).
 def cell: tostring
-    | (if test("^[=+\\-@\t\r]") and (test("^-?[0-9]+(\\.[0-9]+)?$") | not) then "'" + . else . end)
+    | (if test("^0[0-9]+$") then "=\"\(.)\""
+       elif test("^[=+\\-@\t\r]") and (test("^-?[0-9]+(\\.[0-9]+)?$") | not) then "'" + . else . end)
     | if test("[\",\r\n]") then "\"" + gsub("\""; "\"\"") + "\"" else . end;
 def line: map(cell) | join(",");
 

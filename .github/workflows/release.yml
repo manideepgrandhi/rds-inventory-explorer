@@ -27,7 +27,7 @@ jobs:
           D=dist/rds-inventory-explorer; mkdir -p "$D"
           # runtime only: no docs/, samples/, tests/, .github/
           for f in rds_inventory_explorer.sh lib README.md \
-                   rds_inventory_explorer.conf.example EXAMPLES.md LICENSE; do
+                   rds_inventory_explorer.conf rds_inventory_explorer.conf.example EXAMPLES.md LICENSE; do
             [ -e "$f" ] && cp -a "$f" "$D/"
           done
           chmod +x "$D"/*.sh

@@ -178,23 +178,36 @@ cp lib/parameters.baseline.example ~/parameters.baseline
 | `-r, --region REGION` | Region(s). Repeatable or comma-separated. The default is the env / profile region. |
 | `-A, --all-regions` | Every region enabled in each account, with discovery. |
 | `--no-discover` | With `-A`: read every region in full, with no probe. |
-| `--probe-parallel N` | Regions probed at once, 1–32 (default 8). |
+| `--probe-parallel N` | Regions probed at once, 1–32 (conf: `probe-parallel=8`). |
 | `--include-docdb` | Also list DocumentDB and Neptune clusters. |
-| `-o, --output-dir DIR` | Output directory (default: the current directory). It is created if missing. |
+| `-o, --output-dir DIR` | Output directory (conf: `output-dir=.`). It is created if missing. |
 | `--prefix NAME` | File name prefix. |
-| `-F, --format LIST` | `html`, `csv` or `html,csv` (default `html`). CSV writes `…_inventory.csv`, `…_pending.csv`, `…_insights_findings.csv` (and `…_parameters.csv` + `…_baseline.csv` with `--with-parameters`), byte-identical to the page's Export CSV buttons with no filters. |
+| `-F, --format LIST` | `html`, `csv` or `html,csv` (conf: `format=html`). CSV writes `…_inventory.csv`, `…_pending.csv`, `…_insights_findings.csv` (and `…_parameters.csv` + `…_baseline.csv` with `--with-parameters`), byte-identical to the page's Export CSV buttons with no filters. |
 | `--csv` | Same as `-F html,csv`. |
 | `--with-parameters` | Collect the Parameters tab (see above). Adds `…_parameters.csv` to `-F csv`. |
 | `--baseline FILE` | Parameter baseline (default: the bundled `lib/parameters.baseline.example`; `none` to turn off). Adds `…_baseline.csv` to `-F csv`. |
 | `--skip-checks LIST` | Insights check ids to skip (see the table above), plus `baseline` or `baseline:<parameter>`. |
-| `-c, --config FILE` | key=value settings (long option names; never sourced). Command-line options override it. See `rds_inventory_explorer.conf.example`. |
-| `--tz ZONE` | Second time zone shown next to UTC (default `Asia/Kolkata`). |
-| `--aws-timeout SEC` / `--max-attempts N` | CLI connect/read timeout (default 30) and retry attempts (default 5). |
+| `-c, --config FILE` | Use another complete conf instead of `rds_inventory_explorer.conf` next to the script (see **Settings file**). Command-line options override it. |
+| `--check-config` | Print every setting and where it came from (`conf` or `CLI`), check it, and stop. No AWS calls. |
+| `--parallel N` | Regions of one account read in full at the same time, 1-32 (`parallel=4` in the conf). |
+| `-e, --engine LIST` | Only engines matching these patterns (`*`, `?`), comma-separated, e.g. `aurora-*,postgres`. |
+| `-i, --identifier LIST` | Only resources whose identifier matches these patterns. A cluster is kept when it or one of its members matches. |
+| `-l, --log-file FILE` | Append every message of the run to FILE. |
+| `--keep-reports DAYS` | Delete this tool's report files older than DAYS from the output folder (`keep-reports=30`; `0` = keep all). |
+| `--aws-retry-mode MODE` | AWS CLI retry mode: `standard`, `adaptive` or `legacy`. `AWS_RETRY_MODE` in the environment wins. |
+| `--alert-email LIST` | Send the summary e-mail to these addresses (see **E-mail and webhooks**). |
+| `--alert-from ADDR` | From address of the e-mail. |
+| `--alert-on WHEN` | `always` or `errors` (only when an AWS call failed). |
+| `--alert-test` | Send a short test e-mail / webhook. No AWS calls. |
+| `--mail-timeout SEC` | Seconds the mail command may run. |
+| `--alert-webhook URL / --alert-webhook-format F` | Send the summary to a Slack or JSON webhook; F is `slack` or `json`. |
+| `--tz ZONE` | Second time zone shown next to UTC (conf: `tz=Asia/Kolkata`). |
+| `--aws-timeout SEC` / `--max-attempts N` | CLI connect/read timeout (conf: `aws-timeout=30`) and retry attempts (conf: `max-attempts=5`). |
 | `--keep-workdir` | Keep the raw AWS responses for debugging. |
 | `--dry-run` | Print the calls that would run, and call nothing. |
 | `--save-data` | Also write `<stem>_data.json`: the page's dataset plus the raw describe output, with the schema version, script version, generation time, accounts and the regions scanned. This is the input for `--merge`. |
 | `--merge FILE\|DIR...` | Build one report from saved data files, with no AWS calls and no credentials (see below). Takes files, globs or folders. Works with `-o`, `--prefix`, `-F`, `--skip-checks`, `--save-data` and `--tz`. |
-| `-v`, `-h`, `-V` | Verbose, help, version (2.1.0). |
+| `-v`, `-h`, `-V` | Verbose, help, version. |
 
 **Exit codes:**
 
@@ -204,6 +217,26 @@ cp lib/parameters.baseline.example ~/parameters.baseline
 - `3`: bad `--merge` input (file not found, not JSON, an HTML report, an old or unknown data schema, or an unexpected shape: an account that is not 12 digits, a bad region name, non-list data).
 - `4`: output error.
 - `130`: interrupted.
+
+## Settings file
+
+`rds_inventory_explorer.conf` sits next to the script and is loaded automatically. It holds **every** setting; the script has no built-in values. If the file is missing, or a required setting is missing from it, the run stops with an error before any AWS call. `--config FILE` uses another complete copy. Command-line options override the conf for one run.
+
+- Every parameter is written out (none commented) with a note above it that says what it does and which values it accepts.
+- `all-regions=no` by default: only `region=` (or the profile's default region) is read. Use `-A` or `all-regions=yes` for every enabled region.
+- Underscores and hyphens are the same (`log_file` = `log-file`).
+- A line `12-digit account = name` gives an account a display name, shown as `name (number)` in the page and the e-mail (CSV account columns keep the number). Accounts without a line show their IAM account alias (`iam list-account-aliases`); if that call is not allowed, the number is shown.
+- `./rds_inventory_explorer.sh --check-config` shows each setting, its value and its source without calling AWS.
+
+`rds_inventory_explorer.conf.example` is kept as a reference copy of the older optional format.
+
+## E-mail and webhooks
+
+With `alert-email=` (or `--alert-email`) the run sends a summary e-mail through `sendmail`: an HTML summary with a plain-text version, and the HTML report and the inventory CSV attached as `rds_inventory_<date>.html` / `.csv` (`attach-html`, `attach-csv`, `attach-prefix`). `mail` / `mailx` send the text summary only. `alert-on=errors` sends only when an AWS call failed. `--alert-test` sends a short test message without calling AWS; `mail-timeout` limits the mail command.
+
+The HTML summary shows the totals (accounts, global clusters, clusters, instances, pending actions, errors), then **By account**, **By engine**, **Pending maintenance**, the top Insights checks and **Errors**.
+
+`alert-webhooks=` (or `--alert-webhook`) posts the same summary to Slack (`alert-webhook-format=slack`) or as JSON (`json`). The webhook address is hidden in the log. A missing mail program or a failed webhook is logged and never changes the exit code.
 
 ## Merging reports from several accounts on your desktop (Git Bash)
 
@@ -247,6 +280,7 @@ Read-only. The AWS managed policy `ReadOnlyAccess` covers these, or use this min
     "Effect": "Allow",
     "Action": [
       "sts:GetCallerIdentity",
+      "iam:ListAccountAliases",
       "ec2:DescribeRegions",
       "rds:DescribeGlobalClusters",
       "rds:DescribeDBClusters",
@@ -266,7 +300,7 @@ Read-only. The AWS managed policy `ReadOnlyAccess` covers these, or use this min
 }
 ```
 
-The last six are needed only with `--with-parameters` (CLI: `describe-db-parameter-groups`, `describe-db-cluster-parameter-groups`, `describe-db-parameters`, `describe-db-cluster-parameters`, `describe-engine-default-parameters`, `describe-engine-default-cluster-parameters`); without them the run still completes and records the errors. No CloudWatch, Secrets Manager or KMS permissions are needed. The script never calls those services.
+The last six are needed only with `--with-parameters` (CLI: `describe-db-parameter-groups`, `describe-db-cluster-parameter-groups`, `describe-db-parameters`, `describe-db-cluster-parameters`, `describe-engine-default-parameters`, `describe-engine-default-cluster-parameters`); without them the run still completes and records the errors. `iam:ListAccountAliases` is only used for the account display name; without it the account number is shown. No CloudWatch, Secrets Manager or KMS permissions are needed. The script never calls those services.
 
 ## Tests
 
@@ -302,56 +336,29 @@ lib/baseline.jq                  parameter rows x baseline rules -> status, summ
 lib/csv.jq                       page model -> CSV (used by -F csv)
 lib/merge.jq                     saved data files -> one dataset (used by --merge)
 lib/explorer_template.html       page (CSS + JS), data placeholder /*__EXPLORER_DATA__*/
-rds_inventory_explorer.conf.example  settings file example
+rds_inventory_explorer.conf      the settings file, loaded automatically (every setting)
+rds_inventory_explorer.conf.example  older settings file example (kept for reference)
+lib/inventory_email.jq           page model -> HTML and text e-mail summary
 EXAMPLES.md                      command examples
 samples/sample.html              page built from the test mock (fake accounts)
 docs/screenshot.png              cluster card from the sample
 docs/insights.png                Insights tab from the sample
 docs/parameters.png              Parameters tab from the sample
 docs/baseline.png                Baseline parameter view from the sample
-tests/                           run_tests.sh, validate_cli.sh, browser_check.js, insights_check.js, params_check.js, baseline_check.js, fake_aws_endpoint.py, mock/aws
+tests/                           run_tests.sh, check_csv_excel.py, validate_cli.sh, browser_check.js, insights_check.js, params_check.js, baseline_check.js, fake_aws_endpoint.py, mock/aws
 ```
 
-## Changelog
+## What's new
 
-- **2.4.1**
-  - **Aurora PostgreSQL** is checked only against the cluster parameter group's effective value (user > system > engine default). A baseline parameter with no value there now **fails** ("not set in cluster parameter group") at the rule's severity; the "instance-level, not checked" status is gone. Overridden-on-N notes, the *Overridden at instance* filter and its CSV column are unchanged; rds-postgres is unchanged.
-  - **Global clusters:** Global cluster and Role columns (page and CSVs: baseline CSV `Global cluster`, `Global role`, `Cross-region mismatch`; parameters CSV `Global cluster`, `Global role`), a Global cluster filter, a *cross-region mismatch* flag between primary and secondary with a Show filter (`sh=xregion`) and a header-chip count; an unscanned member region is named. Works on `--merge` of saved data (no new AWS calls or permissions).
-- **2.4.0**
-  - **Engine families:** `aurora-postgresql` and `rds-postgres` (also in `lib/parameters.list`); a legacy `postgres` rule applies to both and the header chip notes it. The bundled baseline ships both PostgreSQL blocks commented out.
-  - **Aurora PostgreSQL** is checked on the cluster parameter group only; members carry no results; instance-level parameters show "instance-level, not checked". `contains` is a case-insensitive subset check.
-  - **Instance overrides:** "overridden on N instance(s)" notes, an *Overridden at instance* filter, an override table per server and a CSV column `Overridden on (instance=value)`.
-  - **By resource redesign:** one row per server, failures first, Fails (H/M/L) and Overrides columns; expand for baseline rules, overrides and all collected parameters. Engine-scoped Baseline parameter list; Level only in By parameter group; one-line legend; the baseline summary moved into the header chip. Compare across clusters removed.
-  - **No hardcoded parameter checks:** the `ssl_not_forced`, `tls_old_enabled`, `conn_logging_off`, `md5_password` Insights checks and the security flags are gone; the baseline file is the only source of expected values (old ids still accepted by `--skip-checks`). Tests use their own frozen baseline fixture.
-- **2.3.2**
-  - Fix: the `shared_preload_libraries` security flag ("pgaudit not loaded") now uses the same case-insensitive, trimmed set membership as the baseline `contains` rule, so `pg_stat_statements, PGAUDIT ,pg_tle` is OK in both (it was red before). It also no longer matches a substring such as `pgaudit_ext`.
-- **2.3.0**
-  - **Simpler Parameters tab** (page only; data, merge and CSV formats unchanged). One filter row: Search, Account, Region, Engine, Level, Baseline parameter, Show. The flagged-only / non-default-only / off-baseline-only checkboxes, the group / parameter / severity dropdowns and the Drift view are gone.
-  - **Search** over cluster, instance, parameter group, parameter name and value (`/` focuses, Esc clears). **Show:** all / problems only (baseline fail or security flag, counted once) / changed from default. **Level:** all / cluster group / instance group (differing member groups highlighted).
-  - **By resource:** clusters with collapsible members, "N problems" / "OK" badges, problems first, per-account baseline summary; rows expand to Parameter | Actual | Expected | Status | Comes from; **Compare across clusters** panel replaces the Drift view.
-  - **Baseline parameter** dropdown: fleet-wide table of one baseline rule with counts, failures first.
-  - **By parameter group:** level, family, account, region, changed and problem counts, default-group flag, used-by links.
-  - Plain wording and four colours with a legend; CSV export of what is on screen; state in the URL hash.
-- **2.2.0**
-  - **Parameter baseline** (`--baseline FILE`, `baseline=` in the conf; bundled default `lib/parameters.baseline.example`, `--baseline none` to turn off): pipe-separated rules (`= != in contains !contains > >= < <= between set`) with severity, checked at build time. A bad line stops the run with its line number.
-  - Normalised comparison: booleans, numbers, approximate formulas, case-insensitive list membership, PostgreSQL 18+ `log_connections` lists. Status pass / fail / missing / n/a / unknown, cluster-aware.
-  - Default baseline for PostgreSQL (`shared_preload_libraries` contains `pg_stat_statements,pgaudit,pg_tle`, SSL, scram, logging, autovacuum), MySQL (`tls_version` contains TLSv1.2 and excludes TLSv1,TLSv1.1, logging), SQL Server and Oracle. Baseline parameters are collected automatically.
-  - Page: header chip (file + sha256), Baseline section in the Drift view (per-account summary, off-baseline resources first with severity badges and cluster member rollups, expected vs actual), off-baseline-only and severity filters, Baseline column in By resource, Baseline section on cards, Baseline CSV export.
-  - Insights `baseline:<parameter>` findings (skippable); `…_baseline.csv` (formula-guarded); `--merge` re-checks with the baseline given at merge time.
-
-- **2.1.0**
-  - **Parameters tab** (opt-in `--with-parameters` / `with-parameters=true`): cluster-aware effective values (instance group > cluster group > engine default), members under their clusters, global cluster membership, pending-reboot status, approximate formula values, Oracle option group note. Views by resource, by parameter group (two-way links with the cards) and drift; filters; CSV export of the current view; `…_parameters.csv`.
-  - Few calls: `--source user` and `--source system` per in-use group, engine defaults once per family per account + region (cached). Elapsed time in the log and footer. Errors per group, never fatal.
-  - Insights: `default_param_group` (Medium, no extra calls) plus `ssl_not_forced`, `tls_old_enabled`, `conn_logging_off`, `md5_password`, `param_pending_reboot` (need `--with-parameters`). All skippable.
-  - `--save-data` / `--merge` carry and validate the parameter data; older files still merge ("not collected for account X").
-  - Narrow screens: the tab bar scrolls instead of overflowing.
-- **2.0.0**
-  - Moved to its own repository (`manideepgrandhi/rds-inventory-explorer`) with a release zip and `.sha256` checksum, built by a workflow pinned to a commit SHA.
-  - **Insights tab:** fleet totals, CSS bars (no inline scripts or styles; CSP stays `default-src 'none'`), click-through to a filtered Inventory, per-account summary, findings table with filters and CSV export. 17 checks in `lib/insights.jq`, Aurora-aware.
-  - `-F/--format html,csv`, `--skip-checks`, `-c/--config FILE` (never sourced).
-  - File names carry the account ids: `<prefix>_<accounts>_<ts>.html`, `…_inventory.csv`, `…_pending.csv`, `…_insights_findings.csv`, `…_data.json`. `--merge DIR` reads both the new and the 1.2 data file names.
-  - `--merge` rejects files with unexpected shapes (accounts that are not 12 digits, bad region names, non-list data).
-  - The ARN row is gone from the instance card (Copy ARN stays).
-- **1.2.0** - `--save-data` and offline `--merge` (Git Bash friendly), merged header.
-- **1.1.0** - Pending maintenance tab, CSV export (page and `--csv`).
-- **1.0.0** - Single-file offline HTML explorer for Aurora global clusters, Aurora / Multi-AZ clusters and RDS instances across profiles and regions.
+| Version | Date | Features |
+|---|---|---|
+| 2.4.1 | 2026-10-31 | **Aurora PostgreSQL** is checked only against the cluster parameter group's effective value (user > system > engine default). A baseline parameter with no value there now **fails** ("not set in cluster parameter group") at the rule's severity; the "instance-level, not checked" status is gone. Overridden-on-N notes, the *Overridden at instance* filter and its CSV column are unchanged; rds-postgres is unchanged. **Global clusters:** Global cluster and Role columns (page and CSVs: baseline CSV `Global cluster`, `Global role`, `Cross-region mismatch`; parameters CSV `Global cluster`, `Global role`), a Global cluster filter, a *cross-region mismatch* flag between primary and secondary with a Show filter (`sh=xregion`) and a header-chip count; an unscanned member region is named. Works on `--merge` of saved data (no new AWS calls or permissions). |
+| 2.4.0 | 2026-10-31 | **Engine families:** `aurora-postgresql` and `rds-postgres` (also in `lib/parameters.list`); a legacy `postgres` rule applies to both and the header chip notes it. The bundled baseline ships both PostgreSQL blocks commented out. **Aurora PostgreSQL** is checked on the cluster parameter group only; members carry no results; instance-level parameters show "instance-level, not checked". `contains` is a case-insensitive subset check. **Instance overrides:** "overridden on N instance(s)" notes, an *Overridden at instance* filter, an override table per server and a CSV column `Overridden on (instance=value)`. **By resource redesign:** one row per server, failures first, Fails (H/M/L) and Overrides columns; expand for baseline rules, overrides and all collected parameters. Engine-scoped Baseline parameter list; Level only in By parameter group; one-line legend; the baseline summary moved into the header chip. Compare across clusters removed. **No hardcoded parameter checks:** the `ssl_not_forced`, `tls_old_enabled`, `conn_logging_off`, `md5_password` Insights checks and the security flags are gone; the baseline file is the only source of expected values (old ids still accepted by `--skip-checks`). Tests use their own frozen baseline fixture. |
+| 2.3.2 | 2026-10-31 | Fix: the `shared_preload_libraries` security flag ("pgaudit not loaded") now uses the same case-insensitive, trimmed set membership as the baseline `contains` rule, so `pg_stat_statements, PGAUDIT ,pg_tle` is OK in both (it was red before). It also no longer matches a substring such as `pgaudit_ext`. |
+| 2.3.0 | 2026-10-31 | **Simpler Parameters tab** (page only; data, merge and CSV formats unchanged). One filter row: Search, Account, Region, Engine, Level, Baseline parameter, Show. The flagged-only / non-default-only / off-baseline-only checkboxes, the group / parameter / severity dropdowns and the Drift view are gone. **Search** over cluster, instance, parameter group, parameter name and value (`/` focuses, Esc clears). **Show:** all / problems only (baseline fail or security flag, counted once) / changed from default. **Level:** all / cluster group / instance group (differing member groups highlighted). **By resource:** clusters with collapsible members, "N problems" / "OK" badges, problems first, per-account baseline summary; rows expand to Parameter \| Actual \| Expected \| Status \| Comes from; **Compare across clusters** panel replaces the Drift view. **Baseline parameter** dropdown: fleet-wide table of one baseline rule with counts, failures first. **By parameter group:** level, family, account, region, changed and problem counts, default-group flag, used-by links. Plain wording and four colours with a legend; CSV export of what is on screen; state in the URL hash. |
+| 2.2.0 | 2026-10-31 | **Parameter baseline** (`--baseline FILE`, `baseline=` in the conf; bundled default `lib/parameters.baseline.example`, `--baseline none` to turn off): pipe-separated rules (`= != in contains !contains > >= < <= between set`) with severity, checked at build time. A bad line stops the run with its line number. Normalised comparison: booleans, numbers, approximate formulas, case-insensitive list membership, PostgreSQL 18+ `log_connections` lists. Status pass / fail / missing / n/a / unknown, cluster-aware. Default baseline for PostgreSQL (`shared_preload_libraries` contains `pg_stat_statements,pgaudit,pg_tle`, SSL, scram, logging, autovacuum), MySQL (`tls_version` contains TLSv1.2 and excludes TLSv1,TLSv1.1, logging), SQL Server and Oracle. Baseline parameters are collected automatically. Page: header chip (file + sha256), Baseline section in the Drift view (per-account summary, off-baseline resources first with severity badges and cluster member rollups, expected vs actual), off-baseline-only and severity filters, Baseline column in By resource, Baseline section on cards, Baseline CSV export. Insights `baseline:<parameter>` findings (skippable); `…_baseline.csv` (formula-guarded); `--merge` re-checks with the baseline given at merge time. |
+| 2.1.0 | 2026-10-31 | **Parameters tab** (opt-in `--with-parameters` / `with-parameters=true`): cluster-aware effective values (instance group > cluster group > engine default), members under their clusters, global cluster membership, pending-reboot status, approximate formula values, Oracle option group note. Views by resource, by parameter group (two-way links with the cards) and drift; filters; CSV export of the current view; `…_parameters.csv`. Few calls: `--source user` and `--source system` per in-use group, engine defaults once per family per account + region (cached). Elapsed time in the log and footer. Errors per group, never fatal. Insights: `default_param_group` (Medium, no extra calls) plus `ssl_not_forced`, `tls_old_enabled`, `conn_logging_off`, `md5_password`, `param_pending_reboot` (need `--with-parameters`). All skippable. `--save-data` / `--merge` carry and validate the parameter data; older files still merge ("not collected for account X"). Narrow screens: the tab bar scrolls instead of overflowing. |
+| 2.0.0 | 2026-10-31 | Moved to its own repository (`manideepgrandhi/rds-inventory-explorer`) with a release zip and `.sha256` checksum, built by a workflow pinned to a commit SHA. **Insights tab:** fleet totals, CSS bars (no inline scripts or styles; CSP stays `default-src 'none'`), click-through to a filtered Inventory, per-account summary, findings table with filters and CSV export. 17 checks in `lib/insights.jq`, Aurora-aware. `-F/--format html,csv`, `--skip-checks`, `-c/--config FILE` (never sourced). File names carry the account ids: `<prefix>_<accounts>_<ts>.html`, `…_inventory.csv`, `…_pending.csv`, `…_insights_findings.csv`, `…_data.json`. `--merge DIR` reads both the new and the 1.2 data file names. `--merge` rejects files with unexpected shapes (accounts that are not 12 digits, bad region names, non-list data). The ARN row is gone from the instance card (Copy ARN stays). |
+| 1.2.0 | 2026-10-29 | `--save-data` and offline `--merge` (Git Bash friendly), merged header. |
+| 1.1.0 | 2026-10-29 | Pending maintenance tab, CSV export (page and `--csv`). |
+| 1.0.0 | 2026-10-28 | Single-file offline HTML explorer for Aurora global clusters, Aurora / Multi-AZ clusters and RDS instances across profiles and regions. |
