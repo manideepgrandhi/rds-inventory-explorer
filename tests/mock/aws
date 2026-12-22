@@ -33,6 +33,7 @@ GLOBAL_VAL = {"--output", "--profile", "--region", "--cli-connect-timeout", "--c
 GLOBAL_FLAG = {"--no-cli-pager", "--no-paginate"}
 PROBE = {"--max-records"}
 ALLOWED = {("sts", "get-caller-identity"): set(), ("ec2", "describe-regions"): set(),
+           ("iam", "list-account-aliases"): set(),
            ("rds", "describe-db-clusters"): PROBE, ("rds", "describe-db-instances"): PROBE, ("rds", "describe-global-clusters"): set(),
            ("rds", "describe-db-cluster-endpoints"): set(), ("rds", "describe-pending-maintenance-actions"): set(),
            ("rds", "describe-certificates"): set(),
@@ -90,6 +91,10 @@ def t(days):
 
 if (SVC, OP) == ("sts", "get-caller-identity"):
     out({"UserId": "AROAMOCK:dba", "Account": ACCT, "Arn": "arn:aws:sts::%s:assumed-role/DBAReportsReadOnly/dba" % ACCT})
+if (SVC, OP) == ("iam", "list-account-aliases"):
+    if os.environ.get("MOCK_ALIAS_DENY"):
+        fail("AccessDenied", "ListAccountAliases", "not authorized to perform: iam:ListAccountAliases")
+    out({"AccountAliases": {"111111111111": ["prod-alias"], "222222222222": []}.get(ACCT, [])})
 if (SVC, OP) == ("ec2", "describe-regions"):
     out({"Regions": [{"Endpoint": "ec2.%s.amazonaws.com" % r, "RegionName": r, "OptInStatus": "opt-in-not-required"}
                      for r in ("us-east-1", "ap-south-1", "eu-west-1", "me-central-1")]})

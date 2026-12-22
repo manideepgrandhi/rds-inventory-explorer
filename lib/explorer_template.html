@@ -391,7 +391,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
         h('div', null, badge(r.type), ' ', h('span', { cls: 'muted', text: r.type_label })),
         h('h2', { text: r.name }),
         h('div', { cls: 'meta' },
-          h('span', null, 'Account ', h('b', { text: r.account }), r.profile ? ' (' + r.profile + ')' : ''),
+          h('span', null, 'Account ', h('b', { text: acctLabel(r.account) }), r.profile ? ' (' + r.profile + ')' : ''),
           h('span', null, 'Region ', h('b', { text: r.type === 'global' ? (r.region + ' (primary)') : r.region })),
           h('span', null, 'Engine ', h('b', { text: r.engine + ' ' + r.version })),
           r.status ? statusPill(r.status) : null,
@@ -416,7 +416,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
           ['Engine lifecycle', v(d.engine_lifecycle)], ['Global resource id', mono(d.resource_id)], ['ARN', mono(r.id)]])),
         sec('Member clusters', table(['Cluster', 'Account', 'Region', 'Role', 'Replication', 'Write forwarding'],
           d.members.map(function (m) {
-            return [link(m.id, m.name, m.region), m.account, m.region, pill(m.role, m.role === 'primary' ? 'ok' : 'mute'),
+            return [link(m.id, m.name, m.region), acctLabel(m.account), m.region, pill(m.role, m.role === 'primary' ? 'ok' : 'mute'),
               v(m.sync), m.write_forwarding ? pill(m.write_forwarding, m.write_forwarding === 'enabled' ? 'ok' : 'mute') : dash()];
           })), true),
         sec('Tags', tagsBlock(r.tags), true)));
@@ -509,7 +509,9 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   }
   function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }).sort(); }
   var profOf = {}; (M.accounts || []).forEach(function (a) { (profOf[a.account] = profOf[a.account] || []).push(a.profile); });
-  opts(F.account, 'accounts', uniq(R.map(function (r) { return r.account; })).map(function (a) { return [a, a + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
+  var nameOf = {}; (M.accounts || []).forEach(function (a) { if (a.alias) nameOf[a.account] = a.alias; });
+  function acctLabel(a) { return nameOf[a] ? nameOf[a] + ' (' + a + ')' : a; }   // "prod-payments (111111111111)" when a name / alias is known
+  opts(F.account, 'accounts', uniq(R.map(function (r) { return r.account; })).map(function (a) { return [a, acctLabel(a) + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
   opts(F.region, 'regions', uniq([].concat.apply([], R.map(function (r) { return r.regions; }))).map(function (x) { return [x, x]; }));
   opts(F.type, 'types', ['global', 'cluster', 'instance', 'member'].filter(function (t) { return R.some(function (r) { return r.type === t; }); }).map(function (t) { return [t, TYPE_LABEL[t]]; }));
   opts(F.engine, 'engines', uniq(R.map(function (r) { return r.engine; })).map(function (x) { return [x, x]; }));
@@ -549,7 +551,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     shown.forEach(function (r, i) {
       sugg.appendChild(h('div', { cls: 'sg', role: 'option', 'data-i': i, onmousedown: function (e) { e.preventDefault(); select(r.id); } },
         badge(r.type), h('span', { cls: 'nm', text: r.name }),
-        h('span', { cls: 'sub', text: r.engine + ' ' + r.version + '  ·  ' + r.region + '  ·  ' + r.account })));
+        h('span', { cls: 'sub', text: r.engine + ' ' + r.version + '  ·  ' + r.region + '  ·  ' + acctLabel(r.account) })));
     });
     if (all.length > shown.length) sugg.appendChild(h('div', { cls: 'sg none', text: (all.length - shown.length) + ' more - press Esc to see all in the list' }));
     sugg.classList.add('open');
@@ -591,7 +593,8 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   /* ---------- CSV export (same columns / escaping as lib/csv.jq, used by --csv) ---------- */
   function csvCell(x) {
     var s = x == null ? '' : String(x);
-    if (/^[=+\-@\t\r]/.test(s) && !/^-?[0-9]+(\.[0-9]+)?$/.test(s)) s = "'" + s;   // spreadsheet formula guard
+    if (/^0[0-9]+$/.test(s)) s = '="' + s + '"';                                          // leading-zero ids (account 0775...) keep the 0 in Excel
+    else if (/^[=+\-@\t\r]/.test(s) && !/^-?[0-9]+(\.[0-9]+)?$/.test(s)) s = "'" + s;   // spreadsheet formula guard
     if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';                // RFC 4180
     return s;
   }
@@ -624,7 +627,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   var URG = { past_due: 'past due', lt7: '< 7 days', lt30: '< 30 days', later: 'later', no_date: 'no date' };
   var URANK = { past_due: 0, lt7: 1, lt30: 2, later: 3, no_date: 4 };
   var PF = { account: $('pf-account'), region: $('pf-region'), action: $('pf-action'), urgency: $('pf-urgency') }, pq = $('pq');
-  opts(PF.account, 'accounts', uniq(P.map(function (p) { return p.account; })).map(function (a) { return [a, a + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
+  opts(PF.account, 'accounts', uniq(P.map(function (p) { return p.account; })).map(function (a) { return [a, acctLabel(a) + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
   opts(PF.region, 'regions', uniq(P.map(function (p) { return p.region; })).map(function (x) { return [x, x]; }));
   opts(PF.action, 'action types', uniq(P.map(function (p) { return p.action; })).map(function (x) { return [x, x]; }));
   opts(PF.urgency, 'urgencies', [['past_due', 'Past due'], ['lt7', 'Due < 7 days'], ['lt30', 'Due 7-30 days'], ['le30', 'Due within 30 days'], ['later', 'Later (30+ days)'], ['no_date', 'No date']]);
@@ -706,7 +709,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     view.appendChild(h('div', { cls: 'panel scroll' }, h('table', { cls: 'pmt stack', id: 'pm-table' }, h('thead', null, head),
       h('tbody', null, ps.map(function (p) {
         return h('tr', { 'data-res': p.res_id, 'data-urgency': p.urgency, cls: o.res && (p.res_id === o.res || p.cluster_id === o.res) ? 'hl' : null },
-          td(0, [h('code', { text: p.account }), p.profile ? h('div', { cls: 'muted', text: p.profile }) : null], true), td(1, p.region, true),
+          td(0, [h('code', { text: acctLabel(p.account) }), p.profile ? h('div', { cls: 'muted', text: p.profile }) : null], true), td(1, p.region, true),
           td(2, link(p.res_id, p.res_name)), td(3, badge(p.res_type)), td(4, h('code', { text: p.action })), td(5, v(p.description)),
           td(6, when(p.auto_applied_after)), td(7, when(p.forced_apply)), td(8, v(p.opt_in)), td(9, when(p.current_apply)),
           td(10, p.window ? h('span', null, p.window.utc, h('div', { cls: 'muted', text: p.window.local }),
@@ -729,7 +732,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   var INS = DATA.insights || { checks: [], findings: [], skipped: [], omitted: [] }, FD = INS.findings || [];
   var IF = { account: $('if-account'), region: $('if-region'), check: $('if-check'), sev: $('if-sev') };
   var CHK = {}; (INS.checks || []).forEach(function (c) { CHK[c.id] = c; });
-  opts(IF.account, 'accounts', uniq(R.map(function (r) { return r.account; })).map(function (a) { return [a, a + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
+  opts(IF.account, 'accounts', uniq(R.map(function (r) { return r.account; })).map(function (a) { return [a, acctLabel(a) + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
   opts(IF.region, 'regions', uniq(R.filter(function (r) { return r.ins; }).map(function (r) { return r.region; })).map(function (x) { return [x, x]; }));
   opts(IF.check, 'checks', (INS.checks || []).filter(function (c) { return !c.skipped; }).map(function (c) { return [c.id, c.sev + ' - ' + c.label]; }));
   opts(IF.sev, 'severities', ['High', 'Medium', 'Low'].map(function (x) { return [x, x]; }));
@@ -788,7 +791,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     if (!fs.length) { view.appendChild(h('div', { cls: 'panel empty', id: 'in-none', text: FD.length ? 'No finding matches the filters.' : 'No findings: every check passed.' })); return; }
     view.appendChild(h('div', { cls: 'panel scroll' }, table(['Severity', 'Account', 'Region', 'Resource', 'Check', 'Current value', 'Fix'],
       fs.map(function (f) {
-        return [h('span', { cls: 'sev sev-' + f.sev, text: f.sev }), h('code', { text: f.account }), f.region,
+        return [h('span', { cls: 'sev sev-' + f.sev, text: f.sev }), h('code', { text: acctLabel(f.account) }), f.region,
           h('span', null, link(f.res_id, f.res_name), ' ', badge(f.res_type)), f.label, v(f.value), h('span', { cls: 'muted', text: f.fix }) ];
       }), 'stack pmt')));
     view.lastChild.querySelector('table').id = 'in-table';
@@ -906,7 +909,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     return sec('Baseline', h('div', { id: 'card-bl' }, h('div', { cls: 'bdg' }, badgeFor(r), ' ',
       h('a', { href: mkHash({ tab: 'parameters', res: r.res_id }), text: 'open in the Parameters tab' })), blTable(r)), true);
   }
-  opts(XF.account, 'accounts', uniq(PROWS.map(function (r) { return r.account; })).map(function (a) { return [a, a + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
+  opts(XF.account, 'accounts', uniq(PROWS.map(function (r) { return r.account; })).map(function (a) { return [a, acctLabel(a) + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
   opts(XF.region, 'regions', uniq(PROWS.map(function (r) { return r.region; })).map(function (x) { return [x, x]; }));
   opts(XF.engine, 'engines', uniq(PROWS.map(function (r) { return r.section; })).map(function (x) { return [x, secName(x)]; }));
   opts(XF.global, 'global clusters', uniq(PROWS.map(function (r) { return r.global; })).map(function (x) { return [x, 'Global: ' + x]; }));
@@ -1019,7 +1022,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
       var g = r.type === 'cluster' ? r.cluster_group : r.instance_group;
       return [h('span', null, h('span', { cls: 'tw', text: open ? '▾' : '▸' }), badge(r.type), ' ', link(r.res_id, r.name), v.mem.length ? h('span', { cls: 'muted', text: ' · ' + v.mem.length + ' member(s)' }) : null),
         h('span', null, secName(r.section), h('span', { cls: 'muted', text: res && res.version ? ' ' + res.version : '' })),
-        h('code', { text: r.account }), r.region, glCell(r), grpLink(g, g && g.split('|').pop()),
+        h('code', { text: acctLabel(r.account) }), r.region, glCell(r), grpLink(g, g && g.split('|').pop()),
         !BLON || !v.nres ? dash() : h('span', { cls: 'fails', 'data-fails': v.f.high + ',' + v.f.medium + ',' + v.f.low }, [['high', 'H'], ['medium', 'M'], ['low', 'L']].map(function (x, i) {
           return [i ? ' ' : '', h('span', { cls: v.f[x[0]] ? 'fn sev sev-' + BLSEV[x[0]] : 'fn muted', text: v.f[x[0]] + ' ' + x[1] })];
         })),
@@ -1073,7 +1076,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     if (!x.rows.length) { view.appendChild(h('div', { cls: 'panel empty', text: 'Nothing matches the filters.' })); return; }
     var t = table(['Account', 'Region', 'Resource', 'Engine / version', 'Global cluster', 'Actual', 'Expected', 'Status', 'Comes from'], x.rows.map(function (y) {
       var r = y.r, res = BY[r.res_id];
-      return [h('code', { text: r.account }), r.region, h('span', { cls: y.member ? 'ind' : null }, badge(r.type), ' ', h('a', { href: mkHash(pHash({ bp: '', res: r.res_id })), title: 'Open in By resource', text: r.name })),
+      return [h('code', { text: acctLabel(r.account) }), r.region, h('span', { cls: y.member ? 'ind' : null }, badge(r.type), ' ', h('a', { href: mkHash(pHash({ bp: '', res: r.res_id })), title: 'Open in By resource', text: r.name })),
         secName(r.section) + (res && res.version ? ' ' + res.version : ''), glCell(r), actualCell(r.values[x.k], y.b), h('span', { text: y.b.expected }), h('span', null, stPill(y.st), ovNote(y.b), xrNote(y.b)),
         r.values[x.k] ? fromCell(r, r.values[x.k]) : y.b.from ? fromCell(r, { from: y.b.from, group: y.b.group }) : dash()];
     }), 'stack ptab');
@@ -1104,7 +1107,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
       var np = groupProblems(g);
       return [h('span', null, h('a', { href: gidHash(g.gid), 'data-grp': g.gid, text: g.name }), g.is_default ? [' ', h('span', { cls: 'pill p-warn', title: 'Insights: default parameter group in use', text: 'default group in use' })] : null,
           g.error ? [' ', h('span', { cls: 'pill p-bad', title: g.error, text: 'could not be read' })] : null),
-        g.kind === 'cluster' ? 'Cluster group' : 'Instance group', v(g.family), h('code', { text: g.account }), g.region, String(g.nondefault),
+        g.kind === 'cluster' ? 'Cluster group' : 'Instance group', v(g.family), h('code', { text: acctLabel(g.account) }), g.region, String(g.nondefault),
         np ? pill(String(np), 'bad') : pill('0', 'ok'),
         g.used_by.length ? h('span', null, g.used_by.map(function (u, i) { return [i ? ', ' : '', h('a', { href: mkHash({ tab: 'parameters', res: u.id }), 'data-res': u.id, cls: 'ulink', text: u.name }), ' ', badge(u.type)]; })) : dash()];
     }), 'stack pmt');
@@ -1215,7 +1218,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
       h('tbody', null, rs.map(function (r) {
         return h('tr', { 'data-id': r.id, onclick: function () { select(r.id); } },
           h('td', null, badge(r.type)), h('td', null, h('a', { href: hashFor(r.id), text: r.name })),
-          h('td', { text: r.engine + ' ' + r.version }), h('td', { text: r.account }),
+          h('td', { text: r.engine + ' ' + r.version }), h('td', { text: acctLabel(r.account) }),
           h('td', { text: r.type === 'global' ? r.regions.join(', ') : r.region }), h('td', null, statusPill(r.status)),
           h('td', null, v(r.class)), h('td', null, r.endpoint ? h('code', { text: r.endpoint }) : dash()),
           h('td', null, r.pending_total ? h('a', { cls: 'pbadge', href: pendHash(r), onclick: function (e) { e.stopPropagation(); } }, String(r.pending_total)) : ''));
@@ -1275,7 +1278,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
       (bt.xregion ? ' · ' + bt.xregion + ' cross-region mismatch' : '') +
       (BL.legacy_postgres ? ' · legacy postgres| rules (Aurora + RDS)' : '') + '  (' + BL.file + ' · sha256 ' + BL.sha_short + ')', bt.off ? 'warnc bl-chip' : 'bl-chip',
       ['Parameter baseline ' + BL.file + ', sha256 ' + BL.sha256 + ', ' + BL.rules + ' rule(s).'].concat((BL.accounts || []).map(function (a) {
-        return a.account + (profOf[a.account] ? ' (' + profOf[a.account].join(', ') + ')' : '') + ': ' + a.off + ' of ' + a.resources + ' off baseline · ' + a.high + ' high, ' + a.medium + ' medium, ' + a.low + ' low';
+        return acctLabel(a.account) + (profOf[a.account] ? ' (' + profOf[a.account].join(', ') + ')' : '') + ': ' + a.off + ' of ' + a.resources + ' off baseline · ' + a.high + ' high, ' + a.medium + ' medium, ' + a.low + ' low';
       }), BL.legacy_postgres ? ['The file uses legacy postgres| rules: they apply to both Aurora PostgreSQL and RDS PostgreSQL.'] : [], ['Click: show the problems in the Parameters tab']).join('\n'));
     bc.id = 'bl-chip'; bc.addEventListener('click', function () { go({ tab: 'parameters', sh: 'problems' }); }); counts.appendChild(bc);
   }
@@ -1284,7 +1287,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   if (ERR.length) {
     $('errors-wrap').appendChild(h('details', { cls: 'panel errors', id: 'errors' },
       h('summary', { text: ERR.length + ' error(s) while collecting - the affected account / region data may be incomplete' }),
-      table(['Account', 'Profile', 'Region', 'Call', 'Message'], ERR.map(function (e) { return [e.account, e.profile, e.region, h('code', { text: e.call }), e.message]; }))));
+      table(['Account', 'Profile', 'Region', 'Call', 'Message'], ERR.map(function (e) { return [acctLabel(e.account), e.profile, e.region, h('code', { text: e.call }), e.message]; }))));
   }
   $('foot').textContent = M.script + ' v' + M.version + '  ·  read-only (rds describe-* only, no CloudWatch)  ·  ' + (M.merge ? 'merged offline from saved data, 0 AWS calls' : (M.aws_calls || 0) + ' AWS calls') + (DATA.parameters && DATA.parameters.collected ? '  ·  parameter step ' + ((DATA.parameters.elapsed_ms || 0) / 1000).toFixed(3) + ' s' : '') + '  ·  times shown in UTC and ' + M.tz + '  ·  works offline';
 

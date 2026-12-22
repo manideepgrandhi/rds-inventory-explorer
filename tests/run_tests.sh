@@ -45,6 +45,16 @@ res()  { jq -c --arg n "$2" '[.resources[] | select(.name == $n)][0]' "$OUT/$1.j
 rt()   { if res "$1" "$2" | jq -e "$3" >/dev/null 2>&1; then ok "$1 $2: $3"; else bad "$1 $2: $3 (got $(res "$1" "$2" | jq -c "$3" 2>&1 | head -c 400))"; fi; }
 calls(){ jq -r 'select(.[0] != "--version" and .[0] != "configure") | join(" ")' "$MOCK_LOG"; }
 FLEET=(-P "prod,nonprod,broken" -A)
+# conf_with OUT FILE LINE...: a complete copy of the shipped conf with the given key=value lines replacing the shipped ones
+conf_with() {
+    local out="$1" l k; shift
+    cp "$HERE/../rds_inventory_explorer.conf" "$out"
+    for l in "$@"; do
+        k="${l%%=*}"; k="${k//[[:space:]]/}"
+        awk -v k="$k" 'BEGIN{kl=tolower(k); gsub(/_/,"-",kl)} { line=$0; sub(/^[[:space:]]*/,"",line); split(line, a, /[[:space:]]*=/); key=tolower(a[1]); gsub(/_/,"-",key); if (key != kl || line ~ /^#/) print }' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+        printf '%s\n' "$l" >>"$out"
+    done
+}
 # Test fixture: the bundled baseline with its commented PostgreSQL rules switched on
 mkdir -p "$OUT/fx"; FULLBL="$OUT/fx/parameters.baseline.example"
 cp "$HERE/mock/parameters.baseline.example" "$FULLBL"   # frozen test baseline: lib/parameters.baseline.example is yours to customise
@@ -235,7 +245,7 @@ chk "no data file without --save-data" test -z "$(find "$OUT/fleet" -name '*_dat
 dj() { if jq -e --slurpfile m "$OUT/sd.json" "$1" "$SD" >/dev/null 2>&1; then ok "data: $1"; else bad "data: $1 (got $(jq -c "$1" --slurpfile m "$OUT/sd.json" "$SD" 2>&1 | head -c 300))"; fi; }
 dj '.schema == "rds-inventory-explorer/data" and .schema_version == 1 and .script_version == "2.4.1" and .merged == false'
 dj '.generated_epoch == 1792218600 and .generated_utc == "2026-10-17 06:30 UTC"'
-dj '[.accounts[] | [.account, .profile, .alias, .collected_epoch]] == [["111111111111","prod",null,1792218600],["222222222222","nonprod",null,1792218600]]'
+dj '[.accounts[] | [.account, .profile, .alias, .collected_epoch]] == [["111111111111","prod","prod-payments",1792218600],["222222222222","nonprod","nonprod-shared",1792218600]]'
 dj '.regions_scanned | any(.region == "eu-west-1" and .status == "probed: no databases") and any(.status == "read")'
 dj '.resources == $m[0].resources and .pending == $m[0].pending and .errors == $m[0].errors and .counts == $m[0].meta.counts'
 dj '(.source.regions | length) > 0 and .source.include_docdb == false'
@@ -339,7 +349,7 @@ t skipbad 1 fleet "${FLEET[@]}" --skip-checks nope; has skipbad err "Unknown che
 t fmtbad 1 fleet "${FLEET[@]}" -F html,pdf; has fmtbad err "pdf"
 t fmtcsv 0 fleet "${FLEET[@]}" -F csv
 chk "-F csv writes only CSVs" test -z "$(find "$OUT/fmtcsv" -name '*.html')" -a -n "$(find "$OUT/fmtcsv" -name '*_insights_findings.csv')"
-printf '# test\nprofile = prod\nall_regions = yes\nskip-checks = stopped\nformat=html\n' >"$OUT/t.conf"
+conf_with "$OUT/t.conf" 'profile = prod' 'all_regions = yes' 'skip-checks = stopped' 'format=html'
 t conf 0 fleet -c "$OUT/t.conf"
 jqt conf '(.meta.accounts | length == 1) and ([.insights.checks[] | select(.skipped) | .id] == ["stopped"])'
 printf 'profile = prod\n$(touch %s/pwned)\nbogus = 1\n' "$OUT" >"$OUT/bad.conf"
@@ -396,7 +406,7 @@ jqt noparams '[.insights.findings[] | select(.check == "default_param_group")] |
 t pdry 0 fleet -P prod -r us-east-1 --with-parameters --dry-run
 has pdry out "describe-db-parameters --db-parameter-group-name .{0,2}<group.{0,2} --source user"
 has pdry out "describe-engine-default-cluster-parameters --db-parameter-group-family .{0,2}<family"
-printf 'profile = prod\nregion = us-east-1\nwith-parameters = true\n' >"$OUT/p.conf"
+conf_with "$OUT/p.conf" 'profile = prod' 'region = us-east-1' 'with-parameters = true'
 t pconf 0 fleet -c "$OUT/p.conf"; jqt pconf '.parameters.collected'
 t pskip 0 fleet "${FLEET[@]}" --with-parameters --skip-checks default_param_group,ssl_not_forced
 jqt pskip '[.insights.findings[] | select(.check == "default_param_group" or .check == "ssl_not_forced")] == []'
@@ -516,7 +526,7 @@ t blmiss 1 fleet "${FLEET[@]}" --with-parameters --baseline "$OUT/nope.bl"; has 
 printf '$(touch %s/blpwned)\n' "$OUT" >"$OUT/inj.bl"; t blinj 1 fleet --with-parameters -P prod --baseline "$OUT/inj.bl"
 chk "baseline file is never executed" test ! -e "$OUT/blpwned"
 sed 's/pg_stat_statements,pgaudit,pg_tle/pg_stat_statements,pgaudit/' "$FULLBL" >"$OUT/my.baseline"
-printf 'profile = prod\nall_regions = yes\nbaseline = %s\n' "$OUT/my.baseline" >"$OUT/bl.conf"
+conf_with "$OUT/bl.conf" 'profile = prod' 'all_regions = yes' "baseline = $OUT/my.baseline"
 t blconf 0 fleet -c "$OUT/bl.conf" --with-parameters
 jqt blconf '.baseline.file == "my.baseline"'
 t blmerge 0 fleet --merge "$BLD" --baseline "$OUT/my.baseline"
@@ -550,6 +560,94 @@ if command -v node >/dev/null 2>&1 && node -e "require('puppeteer-core')" 2>/dev
     if (( rc == 0 )); then ok "browser on the merged HTML: $(jq -r '"\(.passed)/\(.total)"' <<<"$res") checks (same fleet checks + merged header)"
     else bad "browser check (merged): ${res:0:800}"; fi
 else echo "  skip browser check (needs node + puppeteer-core on NODE_PATH + Chrome)"; fi
+
+echo "== Excel-safe CSV cells"
+if command -v python3 >/dev/null 2>&1; then
+    res="$(python3 "$HERE/check_csv_excel.py" 2>&1)"; rc=$?
+    printf '%s\n' "$res"
+    (( rc == 0 )) && ok "Excel-safe CSV cells (leading-zero account ids, formula guard)" || bad "Excel-safe CSV cells"
+else echo "  skip Excel-safe CSV check (needs python3)"; fi
+
+echo "== conf, account names, parallel, filters, log, cleanup, e-mail"
+# missing conf / missing setting stop the run before any AWS call
+mkdir -p "$OUT/noconf/lib"; cp "$SCRIPT" "$OUT/noconf/"; cp "$HERE"/../lib/* "$OUT/noconf/lib/"
+MOCK_SCENARIO=fleet "$OUT/noconf/rds_inventory_explorer.sh" -o "$OUT/noconf/out" >"$OUT/noconf.out" 2>"$OUT/noconf.err"; rc=$?
+chk "no conf next to the script: rc=1" test "$rc" == 1
+has noconf err "Settings file not readable"
+grep -v '^parallel=' "$HERE/../rds_inventory_explorer.conf" >"$OUT/noparallel.conf"
+t noparallel 1 fleet -c "$OUT/noparallel.conf"; has noparallel err "missing 1 required setting\(s\): parallel"
+# --check-config: every setting, its source, no AWS call
+: >"$MOCK_LOG"
+t checkcfg 0 fleet --check-config
+has checkcfg out "parallel +4 +conf"; has checkcfg out "all-regions +no +conf"; has checkcfg out "OK: configuration is valid"
+has checkcfg out "111111111111 = prod-payments"
+t checkcfgcli 0 fleet --check-config --parallel 2; has checkcfgcli out "parallel +2 +CLI"
+t checkbad 1 fleet --check-config --parallel 0; has checkbad err "parallel must be 1-32"
+chk "--check-config made no AWS calls" test ! -s "$MOCK_LOG"
+# account names: conf name wins; IAM alias used when the conf has no name; alias failure keeps the number
+jqt fleet '[.meta.accounts[] | .alias] == ["prod-payments", "nonprod-shared"]'
+grep -vE '^[0-9]{12} *=' "$HERE/../rds_inventory_explorer.conf" >"$OUT/nonames.conf"
+t alias 0 fleet "${FLEET[@]}" -c "$OUT/nonames.conf"
+jqt alias '[.meta.accounts[] | .alias] == ["prod-alias", null]'
+MOCK_ALIAS_DENY=1 t aliasdeny 0 fleet "${FLEET[@]}" -c "$OUT/nonames.conf"
+jqt aliasdeny '[.meta.accounts[] | .alias] == [null, null]'
+chk "account alias in the HTML page" grep -q 'acctLabel' "$F"
+# parallel full region scans
+conf_with "$OUT/par1.conf" 'profile = prod' 'all_regions = yes' 'parallel = 1'
+t par1 0 fleet -c "$OUT/par1.conf"; t par4 0 fleet -P prod -A --parallel 4
+has par4 err "up to 4 at a time"
+chk "parallel=4 gives the same resources as parallel=1" bash -c "diff <(jq -S '[.resources[] | .id] | sort' '$OUT/par1.json') <(jq -S '[.resources[] | .id] | sort' '$OUT/par4.json')"
+# engine / identifier filters
+t feng 0 fleet "${FLEET[@]}" -e 'aurora-*'
+jqt feng '[.resources[] | .engine] | all(startswith("aurora"))'
+t fid 0 fleet "${FLEET[@]}" -i 'crm-*'
+jqt fid '[.resources[] | .name] | all(startswith("crm-"))'
+t fnone 0 fleet "${FLEET[@]}" -i nomatch
+jqt fnone '.resources == []'
+# log file
+t logf 0 fleet "${FLEET[@]}" --log-file "$OUT/run.log"
+chk "log file written" test -s "$OUT/run.log"
+chk "log file has the run messages" grep -q 'Wrote ' "$OUT/run.log"
+# keep-reports: old reports of this tool in output-dir only
+mkdir -p "$OUT/keep/sub"; : >"$OUT/keep/rds_inventory_explorer_old.html"; : >"$OUT/keep/other_old.html"; : >"$OUT/keep/sub/rds_inventory_explorer_old.html"
+touch -d '40 days ago' "$OUT/keep/rds_inventory_explorer_old.html" "$OUT/keep/other_old.html" "$OUT/keep/sub/rds_inventory_explorer_old.html"
+t keep 0 fleet -P prod -r us-east-1 -o "$OUT/keep"
+chk "keep-reports deletes an old report of this tool" test ! -e "$OUT/keep/rds_inventory_explorer_old.html"
+chk "keep-reports leaves other files alone" test -e "$OUT/keep/other_old.html"
+chk "keep-reports leaves subfolders alone" test -e "$OUT/keep/sub/rds_inventory_explorer_old.html"
+# e-mail and webhook through fake sendmail / curl (nothing leaves the box)
+mkdir -p "$OUT/fakebin" "$OUT/cap"
+cat >"$OUT/fakebin/sendmail" <<'FAKE'
+#!/bin/bash
+cat >"$CAP_DIR/msg.eml"
+FAKE
+cat >"$OUT/fakebin/curl" <<'FAKE'
+#!/bin/bash
+while (( $# )); do [[ "$1" == --data-binary ]] && cp "${2#@}" "$CAP_DIR/hook.json"; shift; done
+cat >/dev/null; echo 200
+FAKE
+chmod +x "$OUT/fakebin/sendmail" "$OUT/fakebin/curl"
+export CAP_DIR="$OUT/cap"
+PATH="$OUT/fakebin:$PATH" t mail 0 fleet "${FLEET[@]}" --with-parameters --alert-email dba@example.com --alert-from rds@example.com
+has mail err "E-mail sent to dba@example.com"
+chk "e-mail message captured" test -s "$OUT/cap/msg.eml"
+chk "e-mail: HTML body part is base64" grep -q 'Content-Type: text/html; charset=UTF-8' "$OUT/cap/msg.eml"
+chk "e-mail: HTML report attached" grep -q 'filename="rds_inventory_2026-10-17.html"' "$OUT/cap/msg.eml"
+chk "e-mail: CSV attached" grep -q 'filename="rds_inventory_2026-10-17.csv"' "$OUT/cap/msg.eml"
+chk "e-mail: From header" grep -q '^From: rds@example.com' "$OUT/cap/msg.eml"
+awk '/Content-Type: text\/html; charset=UTF-8$/{f=1; getline; getline; next} f && /^--/{exit} f' "$OUT/cap/msg.eml" | base64 -d >"$OUT/cap/body.html" 2>/dev/null
+chk "e-mail HTML body has the inventory summary" grep -q 'By account' "$OUT/cap/body.html"
+chk "e-mail HTML body shows account names" grep -q 'prod-payments' "$OUT/cap/body.html"
+PATH="$OUT/fakebin:$PATH" t alerttest 0 fleet --alert-test --alert-email dba@example.com
+has alerttest err "E-mail sent"
+PATH="$OUT/fakebin:$PATH" t hook 0 fleet "${FLEET[@]}" --alert-webhook https://hooks.example.invalid/T/B/SECRET
+chk "webhook payload captured" test -s "$OUT/cap/hook.json"
+chk "webhook payload is Slack text" jq -e '.text | test("INVENTORY")' "$OUT/cap/hook.json"
+hasnt hook err "SECRET"
+conf_with "$OUT/onerr.conf" 'alert-on = errors'
+rm -f "$OUT/cap/hook.json"
+PATH="$OUT/fakebin:$PATH" t hookerr 0 fleet -P prod -r us-east-1 -c "$OUT/onerr.conf" --alert-webhook https://hooks.example.invalid/T/B/SECRET
+chk "alert-on=errors sends nothing when there are no errors" test ! -e "$OUT/cap/hook.json"
 
 echo "== dry run / safety"
 : >"$MOCK_LOG"
