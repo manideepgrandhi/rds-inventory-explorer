@@ -554,7 +554,7 @@ else echo "  skip insights browser check"; fi
 echo "== browser (headless Chrome)"
 if command -v node >/dev/null 2>&1 && node -e "require('puppeteer-core')" 2>/dev/null && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]]; then
     res="$(CSV_DIR="$OUT/csv" EMPTY_HTML="$(find "$OUT/empty" -name '*.html' | head -1)" node "$HERE/browser_check.js" "$F" ${SHOTS:+"$SHOTS"} 2>&1)"; rc=$?
-    if (( rc == 0 )); then ok "browser: $(jq -r '"\(.passed)/\(.total)"' <<<"$res") checks - search, filters, card, links, hash, copy JSON, dark mode, pending tab, CSV export, mobile, no JS errors, no network"
+    if (( rc == 0 )); then ok "browser: $(jq -r '"\(.passed)/\(.total)"' <<<"$res") checks - search, filters, card, links, hash, copy JSON, dark mode, pending on cards, CSV export, mobile, no JS errors, no network"
     else bad "browser check: ${res:0:800}"; fi
     res="$(MERGED=3 CSV_DIR="$OUT/mg out" SHOTS_V120="${SHOTS_V120:-}" node "$HERE/browser_check.js" "$(find "$OUT/mg out" -name '*.html' | head -1)" 2>&1)"; rc=$?
     if (( rc == 0 )); then ok "browser on the merged HTML: $(jq -r '"\(.passed)/\(.total)"' <<<"$res") checks (same fleet checks + merged header)"
