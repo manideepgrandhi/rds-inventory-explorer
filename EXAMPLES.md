@@ -140,6 +140,23 @@ Sample output:
 2026-10-17 12:00:04 [INFO] Wrote ./rds_inventory_explorer_111111111111_20261017_120000.html
 ```
 
+## Simplified page: tabs and Parameters
+
+The HTML report has three tabs: **Inventory**, **Insights** and **Parameters**. Pending maintenance stays on each resource card (Pending maintenance section and the "N pending" badge), in the list's Pending column, in the header chip "5 with pending maintenance", and in the `_pending.csv` file.
+
+The Parameters tab shows only the By resource table. Show offers "Show: all" and "Show: problems only". Clicking a parameter group name (for example `aurora-mysql-custom`) opens the values set in that one group:
+
+```text
+Parameter group aurora-mysql-custom   Cluster group · aurora-mysql8.0 · 111111111111 · us-east-1
+Used by: orders-aurora CLUSTER, orders-1 MEMBER, orders-2 MEMBER, orders-3 MEMBER
+
+Values set in this group   3 parameter(s)
+Parameter                  Value   Set by                      Allowed values
+require_secure_transport   OFF     You (changed from default)  —
+binlog_format              ROW     You (changed from default)  —
+general_log                0       You (changed from default)  —
+```
+
 ## Parameters tab
 
 ```bash
@@ -158,8 +175,8 @@ Sample output:
 ```bash
 cp lib/parameters.baseline.example ~/parameters.baseline
 ./rds_inventory_explorer.sh -P prod -A --with-parameters --baseline ~/parameters.baseline -F html,csv
-#   report.html#tab=parameters&sh=problems shows the failing servers first; &sh=overridden the Aurora clusters with instance overrides;
-#   &sh=xregion the global-cluster members whose baseline values differ across regions; &gc=NAME one global cluster
+#   report.html#tab=parameters&sh=problems shows only the servers that fail the baseline;
+#   &gc=NAME one global cluster; &grp=ACCOUNT|REGION|cluster|GROUP the values set in one parameter group
 #   --baseline none turns it off
 ```
 

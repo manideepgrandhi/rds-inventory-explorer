@@ -189,7 +189,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
 </header>
 <nav class="tabs" role="tablist" aria-label="Views">
   <button type="button" class="tab" role="tab" id="tab-inventory" aria-controls="view">Inventory</button>
-  <button type="button" class="tab" role="tab" id="tab-pending" aria-controls="view">Pending maintenance</button>
   <button type="button" class="tab" role="tab" id="tab-insights" aria-controls="view">Insights</button>
   <button type="button" class="tab" role="tab" id="tab-parameters" aria-controls="view">Parameters</button>
 </nav>
@@ -205,17 +204,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   <button type="button" id="clear">Clear</button>
   <button type="button" id="inv-csv" class="export" title="Download the resources shown (filters + search) as CSV">Export CSV</button>
 </div>
-<div class="toolbar" id="pm-toolbar" hidden>
-  <div class="search">
-    <input id="pq" type="search" autocomplete="off" spellcheck="false" placeholder="Search resource, action, description, account, region…" aria-label="Search pending actions">
-  </div>
-  <select id="pf-account" aria-label="Account"></select>
-  <select id="pf-region" aria-label="Region"></select>
-  <select id="pf-action" aria-label="Action type"></select>
-  <select id="pf-urgency" aria-label="Urgency"></select>
-  <button type="button" id="pclear">Clear</button>
-  <button type="button" id="pm-csv" class="export" title="Download the actions shown (filters + search + sort) as CSV">Export CSV</button>
-</div>
 <div class="toolbar" id="in-toolbar" hidden>
   <select id="if-account" aria-label="Account"></select>
   <select id="if-region" aria-label="Region"></select>
@@ -225,17 +213,15 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   <button type="button" id="in-csv" class="export" title="Download the findings shown (filters) as CSV">Export CSV</button>
 </div>
 <div class="toolbar" id="px-toolbar" hidden>
-  <span class="seg" role="group" aria-label="Parameters view"><button type="button" id="pv-resource">By resource</button><button type="button" id="pv-group">By parameter group</button></span>
   <input type="search" id="px-q" placeholder="Search cluster, instance, group, parameter or value  ( / )" aria-label="Search parameters" autocomplete="off" spellcheck="false">
   <select id="xf-account" aria-label="Account"></select>
   <select id="xf-region" aria-label="Region"></select>
   <select id="xf-engine" aria-label="Engine"></select>
-  <select id="xf-level" aria-label="Level"><option value="">Level: all (effective values)</option><option value="cluster">Level: cluster group</option><option value="instance">Level: instance group</option></select>
   <select id="xf-global" aria-label="Global cluster"></select>
   <select id="xf-bparam" aria-label="Baseline parameter"></select>
-  <select id="xf-show" aria-label="Show"><option value="">Show: all</option><option value="problems">Show: problems only</option><option value="overridden">Show: overridden at instance</option><option value="xregion">Show: cross-region mismatch</option><option value="changed">Show: changed from default</option></select>
+  <select id="xf-show" aria-label="Show"><option value="">Show: all</option><option value="problems">Show: problems only</option></select>
   <button type="button" id="xclear">Clear</button>
-  <button type="button" id="px-csv" class="export" title="Download what is on screen (view, filters, level, search) as CSV">Export CSV</button>
+  <button type="button" id="px-csv" class="export" title="Download what is on screen (filters, search) as CSV">Export CSV</button>
   <button type="button" id="px-bcsv" class="export2" title="Download the baseline results shown as CSV - same columns as the script's _baseline.csv">Baseline CSV</button>
 </div>
 <main>
@@ -292,13 +278,13 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
       var i = kv.indexOf('='); if (i <= 0) return;
       try { o[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) { o._bad = true; }
     });
-    o.tab = o.tab === 'pending' || o.tab === 'insights' || o.tab === 'parameters' ? o.tab : 'inventory';
+    o.tab = o.tab === 'insights' || o.tab === 'parameters' ? o.tab : 'inventory';
     return o;
   }
   function mkHash(o) {
     var parts = [];
-    if (o.tab === 'pending' || o.tab === 'insights' || o.tab === 'parameters') parts.push('tab=' + o.tab);
-    ['id', 'res', 'f', 'fv', 'pv', 'grp', 'pq', 'pa', 'pr', 'pe', 'lv', 'gc', 'bp', 'sh'].forEach(function (k) { if (o[k]) parts.push(k + '=' + encodeURIComponent(o[k])); });
+    if (o.tab === 'insights' || o.tab === 'parameters') parts.push('tab=' + o.tab);
+    ['id', 'res', 'f', 'fv', 'grp', 'pq', 'pa', 'pr', 'pe', 'gc', 'bp', 'sh'].forEach(function (k) { if (o[k]) parts.push(k + '=' + encodeURIComponent(o[k])); });
     return parts.length ? '#' + parts.join('&') : '';
   }
   function go(o) {
@@ -306,7 +292,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     if (hs === location.hash || (!hs && !location.hash)) { render(); return; }
     if (hs) location.hash = hs; else { history.pushState(null, '', location.pathname + location.search); render(); }
   }
-  function pendHash(r) { return mkHash({ tab: 'pending', id: r.id, res: r.id }); }
   function link(id, name, region) {
     if (id && BY[id]) return h('a', { href: hashFor(id), text: name || BY[id].name, 'data-link': id });
     return h('span', null, name || '?', h('span', { cls: 'muted', text: ' (' + (region ? region + ', ' : '') + 'not scanned)' }));
@@ -381,7 +366,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     if (!name) return dash();
     var gid = r.account + '|' + r.region + '|' + kind + '|' + name, g = (DATA.parameters && DATA.parameters.groups || []).filter(function (x) { return x.gid === gid; })[0];
     if (!g) return h('code', { text: name });
-    return h('span', null, h('a', { href: '#tab=parameters&pv=group&grp=' + encodeURIComponent(gid), 'data-grp': gid, cls: 'pglink', title: 'Show this group in the Parameters tab' }, h('code', { text: name })),
+    return h('span', null, h('a', { href: gidHash(gid), 'data-grp': gid, cls: 'pglink', title: 'Show the values set in this parameter group' }, h('code', { text: name })),
       ' ', h('a', { href: '#tab=parameters&res=' + encodeURIComponent(r.id), cls: 'muted pvlink', title: 'Effective values of this resource' }, 'values'),
       name.indexOf('default.') === 0 ? [' ', pill('default', 'warn')] : null);
   }
@@ -395,8 +380,8 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
           h('span', null, 'Region ', h('b', { text: r.type === 'global' ? (r.region + ' (primary)') : r.region })),
           h('span', null, 'Engine ', h('b', { text: r.engine + ' ' + r.version })),
           r.status ? statusPill(r.status) : null,
-          r.pending_total ? h('a', { cls: 'pbadge', id: 'pending-badge', href: pendHash(r),
-            title: 'Show in the Pending maintenance tab' + (r.type === 'cluster' ? ' (cluster + member instances)' : '') }, r.pending_total + ' pending') : null,
+          r.pending_total ? h('span', { cls: 'pbadge', id: 'pending-badge',
+            title: 'Pending maintenance actions' + (r.type === 'cluster' ? ' (cluster + member instances), listed below' : ', listed below') }, r.pending_total + ' pending') : null,
           extra || null)),
       h('div', { cls: 'actions' },
         h('button', { type: 'button', id: 'copy-json', onclick: function () { copyText(JSON.stringify(r.raw, null, 2), 'JSON'); } }, 'Copy JSON'),
@@ -606,7 +591,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
       return r.csv.concat(keys.map(function (k) { return Object.prototype.hasOwnProperty.call(t, k) ? t[k] : ''; }));
     })));
   }
-  function pendingCsv(ps) { return csvText([CSVCOLS.pending].concat(ps.map(function (p) { return p.csv; }))); }
   function download(name, text) {
     var url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     var a = h('a', { href: url, download: name, hidden: 'hidden' });
@@ -622,110 +606,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     download(fname('inventory'), inventoryCsv(rs));
   });
 
-  /* ---------- Pending maintenance tab ---------- */
-  var P = DATA.pending || [];
-  var URG = { past_due: 'past due', lt7: '< 7 days', lt30: '< 30 days', later: 'later', no_date: 'no date' };
-  var URANK = { past_due: 0, lt7: 1, lt30: 2, later: 3, no_date: 4 };
-  var PF = { account: $('pf-account'), region: $('pf-region'), action: $('pf-action'), urgency: $('pf-urgency') }, pq = $('pq');
-  opts(PF.account, 'accounts', uniq(P.map(function (p) { return p.account; })).map(function (a) { return [a, acctLabel(a) + (profOf[a] ? ' (' + profOf[a].join(', ') + ')' : '')]; }));
-  opts(PF.region, 'regions', uniq(P.map(function (p) { return p.region; })).map(function (x) { return [x, x]; }));
-  opts(PF.action, 'action types', uniq(P.map(function (p) { return p.action; })).map(function (x) { return [x, x]; }));
-  opts(PF.urgency, 'urgencies', [['past_due', 'Past due'], ['lt7', 'Due < 7 days'], ['lt30', 'Due 7-30 days'], ['le30', 'Due within 30 days'], ['later', 'Later (30+ days)'], ['no_date', 'No date']]);
-  P.forEach(function (p) {
-    p._s = [p.account, p.profile, p.region, p.res_name, p.res_kind, p.engine, p.action, p.description, p.opt_in, URG[p.urgency]].join(' ').toLowerCase();
-  });
-  var SORT = { key: null, dir: 1 };
-  function dkey(w) { return w ? w.utc : null; }
-  var PCOLS = [
-    ['account', 'Account', function (p) { return p.account + ' ' + p.profile; }],
-    ['region', 'Region', function (p) { return p.region; }],
-    ['resource', 'Resource', function (p) { return p.res_name.toLowerCase(); }],
-    ['type', 'Type', function (p) { return p.res_kind; }],
-    ['action', 'Action', function (p) { return p.action; }],
-    ['description', 'Description', function (p) { return p.description.toLowerCase(); }],
-    ['auto', 'Auto-applied after', function (p) { return dkey(p.auto_applied_after); }],
-    ['forced', 'Forced apply', function (p) { return dkey(p.forced_apply); }],
-    ['optin', 'Opt-in status', function (p) { return p.opt_in || null; }],
-    ['current', 'Current apply', function (p) { return dkey(p.current_apply); }],
-    ['window', 'Next maintenance window', function (p) { return dkey(p.next_window); }],
-    ['urgency', 'Urgency', function (p) { return URANK[p.urgency] * 1e11 + (p.earliest_epoch || 0); }]];
-  function pfiltered(o) {
-    var toks = pq.value.trim().toLowerCase().split(/\s+/).filter(Boolean), f = {};
-    Object.keys(PF).forEach(function (k) { f[k] = PF[k].value; });
-    return P.filter(function (p) {
-      if (o.res && p.res_id !== o.res && p.cluster_id !== o.res) return false;
-      if (f.account && p.account !== f.account) return false;
-      if (f.region && p.region !== f.region) return false;
-      if (f.action && p.action !== f.action) return false;
-      if (f.urgency && (f.urgency === 'le30' ? !(p.urgency === 'lt7' || p.urgency === 'lt30') : p.urgency !== f.urgency)) return false;
-      return toks.every(function (t) { return p._s.indexOf(t) >= 0; });
-    });
-  }
-  function psorted(ps) {
-    if (!SORT.key) return ps;   // default: the report order (most urgent first)
-    var fn = PCOLS.filter(function (c) { return c[0] === SORT.key; })[0][2];
-    return ps.map(function (p, i) { return { p: p, k: fn(p), i: i }; }).sort(function (a, b) {
-      if (a.k == null || b.k == null) return a.k == null && b.k == null ? a.i - b.i : a.k == null ? 1 : -1;   // empty last
-      return (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) * SORT.dir || a.i - b.i;
-    }).map(function (x) { return x.p; });
-  }
-  function shownPending() { return psorted(pfiltered(hp())); }
-  function urg(p) { return h('span', { cls: 'u u-' + p.urgency, title: p.earliest ? 'earliest date: ' + p.earliest.utc : 'no apply date set' }, URG[p.urgency]); }
-  function stat(id, n, label, cls, val) {
-    return h('button', { type: 'button', id: id, cls: 'stat' + (cls ? ' ' + cls : '') + (PF.urgency.value === val ? ' on' : ''),
-      onclick: function () { PF.urgency.value = PF.urgency.value === val && val ? '' : val; render(); } }, h('b', { text: String(n) }), h('span', { text: label }));
-  }
-  function renderPending(o) {
-    var view = $('view'), rr = o.res ? BY[o.res] : null;
-    view.textContent = '';
-    document.title = 'Pending maintenance - RDS Inventory Explorer';
-    view.appendChild(h('div', { cls: 'pm-strip', id: 'pm-counts' },
-      stat('st-total', C.pending_actions || 0, 'pending action(s)', '', ''),
-      stat('st-past', C.pending_past_due || 0, 'past due', C.pending_past_due ? 'bad' : '', 'past_due'),
-      stat('st-7d', C.pending_due_7d || 0, 'due within 7 days', C.pending_due_7d ? 'warn' : '', 'lt7'),
-      stat('st-30d', C.pending_due_30d || 0, 'due within 30 days', '', 'le30')));
-    if (!P.length) {
-      view.appendChild(h('div', { cls: 'panel empty', id: 'pm-empty', text: 'No pending maintenance actions in the scanned accounts and regions.' }));
-      return;
-    }
-    if (o.res) {
-      view.appendChild(h('div', { cls: 'panel resnote', id: 'res-note' }, 'Showing actions for ',
-        rr ? h('b', { text: rr.name + (rr.type === 'cluster' ? ' (cluster + its instances)' : '') }) : h('b', { text: o.res }),
-        rr ? h('a', { href: hashFor(rr.id), text: 'Open its Inventory card' }) : null,
-        h('button', { type: 'button', id: 'res-clear', onclick: function () { go({ tab: 'pending', id: o.id }); } }, 'Show all')));
-    }
-    var ps = psorted(pfiltered(o));
-    view.appendChild(h('div', { cls: 'listhead' }, h('h2', { text: 'Pending maintenance actions' }),
-      h('span', { cls: 'muted', id: 'pm-shown', text: 'Showing ' + ps.length + ' of ' + P.length + '  ·  urgency = earliest of auto-applied / forced / current apply date vs. ' + (M.merge ? 'merge time ' : 'report time ') + M.generated_utc })));
-    if (!ps.length) { view.appendChild(h('div', { cls: 'panel empty', id: 'pm-none', text: 'No pending action matches the search / filters.' })); return; }
-    var head = h('tr', null, PCOLS.map(function (c) {
-      return h('th', { 'data-key': c[0], 'aria-sort': SORT.key === c[0] ? (SORT.dir > 0 ? 'ascending' : 'descending') : null },
-        h('button', { type: 'button', title: 'Sort by ' + c[1], onclick: function () {
-          if (SORT.key === c[0]) SORT.dir = -SORT.dir; else { SORT.key = c[0]; SORT.dir = 1; }
-          render(); } }, c[1] + (SORT.key === c[0] ? (SORT.dir > 0 ? ' ▲' : ' ▼') : '')));
-    }));
-    var labels = PCOLS.map(function (c) { return c[1]; });
-    function td(i, x, nw) { return h('td', { 'data-label': labels[i], cls: nw ? 'nw' : null }, x); }
-    view.appendChild(h('div', { cls: 'panel scroll' }, h('table', { cls: 'pmt stack', id: 'pm-table' }, h('thead', null, head),
-      h('tbody', null, ps.map(function (p) {
-        return h('tr', { 'data-res': p.res_id, 'data-urgency': p.urgency, cls: o.res && (p.res_id === o.res || p.cluster_id === o.res) ? 'hl' : null },
-          td(0, [h('code', { text: acctLabel(p.account) }), p.profile ? h('div', { cls: 'muted', text: p.profile }) : null], true), td(1, p.region, true),
-          td(2, link(p.res_id, p.res_name)), td(3, badge(p.res_type)), td(4, h('code', { text: p.action })), td(5, v(p.description)),
-          td(6, when(p.auto_applied_after)), td(7, when(p.forced_apply)), td(8, v(p.opt_in)), td(9, when(p.current_apply)),
-          td(10, p.window ? h('span', null, p.window.utc, h('div', { cls: 'muted', text: p.window.local }),
-            p.next_window ? h('div', { cls: 'muted', text: 'next: ' + p.next_window.utc + '  ·  ' + p.next_window.local }) : null) : dash()),
-          td(11, urg(p), true));
-      })))));
-  }
-  Object.keys(PF).forEach(function (k) { PF[k].addEventListener('change', render); });
-  pq.addEventListener('input', render);
-  $('pclear').addEventListener('click', function () {
-    pq.value = ''; Object.keys(PF).forEach(function (k) { PF[k].value = ''; }); SORT.key = null; SORT.dir = 1;
-    var o = hp(); go({ tab: 'pending', id: o.id });
-  });
-  $('pm-csv').addEventListener('click', function () { download(fname('pending'), pendingCsv(shownPending())); });
   $('tab-inventory').addEventListener('click', function () { go({ id: hp().id }); });
-  $('tab-pending').addEventListener('click', function () { go({ tab: 'pending', id: hp().id }); });
   $('tab-insights').addEventListener('click', function () { go({ tab: 'insights', id: hp().id }); });
 
   /* ---------- Insights tab: fleet summary + audit findings, from the collected data only ---------- */
@@ -805,22 +686,19 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     var hi = FD.filter(function (f) { return f.sev === 'High'; }).length;
     $('tab-insights').appendChild(h('span', { cls: 'n' + (hi ? ' warn' : ''), id: 'tab-insights-n', text: String(FD.length) }));
   })();
-  (function () {
-    var n = C.pending_actions || 0, b = h('span', { cls: 'n' + (C.pending_past_due ? ' warn' : ''), id: 'tab-pending-n', text: String(n) });
-    $('tab-pending').appendChild(b);
-  })();
 
-  /* ---------- Parameters tab (--with-parameters): By resource / By parameter group ---------- */
-  // Hash state: pv=group, grp=<gid>, res=<arn>, pq=<search>, pa/pr/pe=<account/region/engine section>, lv=cluster|instance (By group only),
-  // gc=<global cluster name>, sh=problems|overridden|xregion|changed, bp=<family|param> (fleet table for one baseline parameter)
+  /* ---------- Parameters tab (--with-parameters): By resource; grp=<gid> shows the values set in one parameter group ---------- */
+  // Hash state: grp=<gid> (one parameter group), res=<arn>, pq=<search>, pa/pr/pe=<account/region/engine section>,
+  // gc=<global cluster name>, sh=problems, bp=<family|param> (fleet table for one baseline parameter)
+  // Older links with pv=group open the same view (one group when grp= is given, else the server list).
   // Expected values come only from the baseline file (DATA.baseline); nothing here knows a parameter's "right" value.
   var PA = DATA.parameters || { collected: false, rows: [], groups: [], drift: [], csv: [], notes: [], not_collected: [] };
   var PROWS = PA.rows || [], PGRP = PA.groups || [];
   var GBY = {}; PGRP.forEach(function (g) { GBY[g.gid] = g; });
   var PCSV = [], pOff = 0;   // the script's CSV rows (lib/parameters.jq) for each resource row, same order
   PROWS.forEach(function (r) { var n = Object.keys(r.values).length; PCSV.push((PA.csv || []).slice(pOff, pOff + n)); pOff += n; });
-  var XF = { account: $('xf-account'), region: $('xf-region'), engine: $('xf-engine'), level: $('xf-level'), global: $('xf-global'), bparam: $('xf-bparam'), show: $('xf-show') };
-  var XQ = $('px-q'), XKEY = { account: 'pa', region: 'pr', engine: 'pe', level: 'lv', global: 'gc', bparam: 'bp', show: 'sh' };
+  var XF = { account: $('xf-account'), region: $('xf-region'), engine: $('xf-engine'), global: $('xf-global'), bparam: $('xf-bparam'), show: $('xf-show') };
+  var XQ = $('px-q'), XKEY = { account: 'pa', region: 'pr', engine: 'pe', global: 'gc', bparam: 'bp', show: 'sh' };
   var BL = DATA.baseline || { applied: false }, BLON = !!BL.applied, PROW = {};
   PROWS.forEach(function (r, i) { r._i = i; PROW[r.res_id] = r; });
   var BCSV = [], bOff = 0;   // the script's baseline CSV rows for each resource row, same order
@@ -865,7 +743,7 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   function pending(r) { return [r.apply_status, r.cluster_apply_status].some(function (s) { return s && s !== 'in-sync'; }); }
   function problemKeys(r) { return BLON && r.bl ? r.bl.results.filter(isDev).map(function (b) { return b.param; }) : []; }
   function gidOf(r, kind, name) { return name ? r.account + '|' + r.region + '|' + kind + '|' + name : null; }
-  function gidHash(gid) { return mkHash({ tab: 'parameters', pv: 'group', grp: gid }); }
+  function gidHash(gid) { return mkHash({ tab: 'parameters', grp: gid }); }
   function grpLink(gid, fallback) {
     var g = gid && GBY[gid];
     if (!g) return fallback ? h('code', { text: fallback }) : dash();
@@ -914,7 +792,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
   opts(XF.engine, 'engines', uniq(PROWS.map(function (r) { return r.section; })).map(function (x) { return [x, secName(x)]; }));
   opts(XF.global, 'global clusters', uniq(PROWS.map(function (r) { return r.global; })).map(function (x) { return [x, 'Global: ' + x]; }));
   if (!uniq(PROWS.map(function (r) { return r.global; })).length) XF.global.hidden = true;
-  if (!BLON) XF.show.querySelector('option[value="xregion"]').hidden = true;
   function fillBparam(engine) {   // Baseline parameter: the rules of the baseline file, only those for the chosen engine
     var cur = XF.bparam.value; XF.bparam.textContent = '';
     XF.bparam.appendChild(h('option', { value: '', text: 'Baseline parameter: any' }));
@@ -928,10 +805,9 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     XF.bparam.value = cur;
   }
   fillBparam('');
-  function pv() { return hp().pv === 'group' ? 'group' : 'resource'; }
   function pState() { var o = hp(), s = { q: (o.pq || '').trim().toLowerCase() }; Object.keys(XKEY).forEach(function (k) { s[k] = o[XKEY[k]] || ''; }); return s; }
   function pHash(over) {   // current tab state + changes
-    var o = hp(), x = { tab: 'parameters', pv: o.pv === 'group' ? 'group' : '', grp: o.grp, res: o.res, pq: XQ.value };
+    var o = hp(), x = { tab: 'parameters', grp: o.grp, res: o.res, pq: XQ.value };
     Object.keys(XKEY).forEach(function (k) { x[XKEY[k]] = XF[k].value; });
     for (var k in over) if (Object.prototype.hasOwnProperty.call(over, k)) x[k] = over[k];
     return x;
@@ -965,9 +841,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     if (s.q && v.hay.indexOf(s.q) < 0) return false;
     if (noShow) return true;
     if (s.show === 'problems') return v.fails > 0;
-    if (s.show === 'overridden') return v.ov > 0;
-    if (s.show === 'xregion') return v.xr > 0;
-    if (s.show === 'changed') return v.changed;
     return true;
   }
   function servers(s) {
@@ -1059,9 +932,6 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
         if (!famMatch(fam, r.section) || !b) return;
         var st = pStatus(r, k);
         if (s.show === 'problems' && st.c !== 'bad') return;
-        if (s.show === 'overridden' && !(b.overrides && b.overrides.length)) return;
-        if (s.show === 'xregion' && !b.xr) return;
-        if (s.show === 'changed' && !(r.values[k] && r.values[k].nondef)) return;
         out.push({ r: r, st: st, b: b, member: r !== v.r, i: out.length });
       });
     });
@@ -1084,59 +954,37 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     Array.prototype.forEach.call(t.querySelectorAll('tbody tr'), function (tr, i) { var y = x.rows[i]; tr.setAttribute('data-res', y.r.res_id); tr.className = y.st.c === 'none' || y.st.c === 'ok' ? '' : 'r-' + y.st.c; });
     view.appendChild(h('div', { cls: 'panel scroll' }, t));
   }
-  function groupProblems(g) {
-    var n = 0; g.used_by.forEach(function (u) { var r = PROW[u.id]; if (!r) return; problemKeys(r).forEach(function (k) { var p = r.values[k], b = blOf(r, k); if ((p && p.group === g.gid) || (!p && b && gidOf(r, b.from === 'cluster' ? 'cluster' : 'instance', b.group) === g.gid)) n++; }); });
-    return n;
-  }
-  function pGroups(s) {
-    return PGRP.filter(function (g) {
-      if (!scopeOk(g, s) || (s.level && g.kind !== s.level)) return false;
-      if (s.engine && !g.used_by.some(function (u) { return PROW[u.id] && PROW[u.id].section === s.engine; })) return false;
-      if (s.show === 'changed' && !g.nondefault) return false;
-      if (s.show === 'problems' && !groupProblems(g)) return false;
-      if (s.q && [g.name, g.family].concat(g.used_by.map(function (u) { return u.name; }), Object.keys(g.values)).join(' ').toLowerCase().indexOf(s.q) < 0) return false;
-      return true;
-    });
-  }
-  function renderGroups(view, o, s) {
-    var gs = o.grp && GBY[o.grp] ? [GBY[o.grp]] : pGroups(s);
-    view.appendChild(h('div', { cls: 'listhead' }, h('h2', { text: 'Parameter groups' }), h('span', { cls: 'muted', id: 'px-shown', text: 'Showing ' + gs.length + ' of ' + PGRP.length }),
-      o.grp ? h('button', { type: 'button', id: 'px-allgrp', onclick: function () { pSet({ grp: '' }); } }, 'Show all groups') : null));
-    if (!gs.length) { view.appendChild(h('div', { cls: 'panel empty', text: 'Nothing matches the filters.' })); return; }
-    var t = table(['Group', 'Level', 'Family', 'Account', 'Region', 'Changed', 'Problems', 'Used by'], gs.map(function (g) {
-      var np = groupProblems(g);
-      return [h('span', null, h('a', { href: gidHash(g.gid), 'data-grp': g.gid, text: g.name }), g.is_default ? [' ', h('span', { cls: 'pill p-warn', title: 'Insights: default parameter group in use', text: 'default group in use' })] : null,
-          g.error ? [' ', h('span', { cls: 'pill p-bad', title: g.error, text: 'could not be read' })] : null),
-        g.kind === 'cluster' ? 'Cluster group' : 'Instance group', v(g.family), h('code', { text: acctLabel(g.account) }), g.region, String(g.nondefault),
-        np ? pill(String(np), 'bad') : pill('0', 'ok'),
-        g.used_by.length ? h('span', null, g.used_by.map(function (u, i) { return [i ? ', ' : '', h('a', { href: mkHash({ tab: 'parameters', res: u.id }), 'data-res': u.id, cls: 'ulink', text: u.name }), ' ', badge(u.type)]; })) : dash()];
-    }), 'stack pmt');
-    t.querySelector('table').id = 'px-groups';
-    view.appendChild(h('div', { cls: 'panel scroll' }, t));
-    if (gs.length === 1) {
-      var g = gs[0], ks = Object.keys(g.values).filter(function (k) { return (PA.list[g.section] || []).indexOf(k) >= 0; });
-      view.appendChild(h('div', { cls: 'listhead' }, h('h2', { text: g.name + ': values set in this group' })));
-      view.appendChild(h('div', { cls: 'panel scroll', id: 'px-gvals' }, ks.length ? table(['Parameter', 'Value', 'Set by', 'Allowed values'], ks.map(function (k) {
-        var p = g.values[k]; return [h('code', { text: k }), p.v == null ? dash() : h('code', { cls: p.src === 'user' ? 'nd' : null, text: p.v }), p.src === 'user' ? 'You (changed from default)' : 'AWS', v(p.allowed)];
-      }), 'stack') : h('div', { cls: 'empty', text: g.error ? 'Could not be read: ' + g.error : 'No listed parameter is set in this group: AWS defaults apply.' })));
-    }
+  function groupKeys(g) { return Object.keys(g.values).filter(function (k) { return (PA.list[g.section] || []).indexOf(k) >= 0; }); }
+  function renderGroup(view, o) {   // the values set in one parameter group (opened by clicking its name)
+    var g = GBY[o.grp];
+    view.appendChild(h('div', { cls: 'back' }, h('button', { type: 'button', id: 'px-back', onclick: function () { go({ tab: 'parameters' }); } }, '← All servers')));
+    if (!g) { view.appendChild(h('div', { cls: 'panel empty', id: 'px-gnone', text: 'That parameter group is not in this report.' })); return; }
+    view.appendChild(h('div', { cls: 'listhead', id: 'px-ghead' }, h('h2', null, 'Parameter group ', h('code', { text: g.name })),
+      h('span', { cls: 'muted', text: (g.kind === 'cluster' ? 'Cluster group' : 'Instance group') + ' · ' + v(g.family) + ' · ' + acctLabel(g.account) + ' · ' + g.region }),
+      g.is_default ? h('span', { cls: 'pill p-warn', title: 'Insights: default parameter group in use', text: 'default group in use' }) : null,
+      g.error ? h('span', { cls: 'pill p-bad', title: g.error, text: 'could not be read' }) : null));
+    view.appendChild(h('div', { cls: 'pmsg', id: 'px-gused' }, 'Used by: ',
+      g.used_by.length ? g.used_by.map(function (u, i) { return [i ? ', ' : '', h('a', { href: mkHash({ tab: 'parameters', res: u.id }), 'data-res': u.id, cls: 'ulink', text: u.name }), ' ', badge(u.type)]; }) : dash()));
+    var ks = groupKeys(g);
+    view.appendChild(h('div', { cls: 'listhead' }, h('h3', { text: 'Values set in this group' }), h('span', { cls: 'muted', id: 'px-shown', text: ks.length + ' parameter(s)' })));
+    view.appendChild(h('div', { cls: 'panel scroll', id: 'px-gvals' }, ks.length ? table(['Parameter', 'Value', 'Set by', 'Allowed values'], ks.map(function (k) {
+      var p = g.values[k]; return [h('code', { text: k }), p.v == null ? dash() : h('code', { cls: p.src === 'user' ? 'nd' : null, text: p.v }), p.src === 'user' ? 'You (changed from default)' : 'AWS', v(p.allowed)];
+    }), 'stack') : h('div', { cls: 'empty', text: g.error ? 'Could not be read: ' + g.error : 'No listed parameter is set in this group: AWS defaults apply.' })));
   }
   function renderParams(o) {
     var view = $('view'); view.textContent = '';
     document.title = 'Parameters - RDS Inventory Explorer';
-    var mode = pv(), s = pState();
-    fillBparam(mode === 'group' ? '' : s.engine);
+    var s = pState();
+    fillBparam(s.engine);
     Object.keys(XKEY).forEach(function (k) { XF[k].value = s[k]; if (XF[k].value !== s[k]) { XF[k].value = ''; s[k] = ''; } });
     if (document.activeElement !== XQ) XQ.value = o.pq || '';
-    ['resource', 'group'].forEach(function (m) { $('pv-' + m).setAttribute('aria-pressed', String(m === mode)); });
-    XF.bparam.disabled = mode === 'group'; XF.level.hidden = mode !== 'group'; XF.global.disabled = mode === 'group';
     if (!PA.collected) {
       view.appendChild(h('div', { cls: 'panel empty', id: 'px-none', text: 'Parameters were not collected for this report. Re-run with --with-parameters (or with-parameters=true in the config file).' }));
       return;
     }
     (PA.not_collected || []).forEach(function (a) { view.appendChild(h('div', { cls: 'pnotes', id: 'px-notes', text: 'Parameters not collected for account ' + a + ' (data file without --with-parameters).' })); });
     view.appendChild(legend());
-    if (mode === 'group') { renderGroups(view, o, s); return; }
+    if (o.grp) { renderGroup(view, o); return; }
     if (s.bparam && BLON) { renderBp(view, s); return; }
     if (o.res && SBY[o.res]) OPEN[SBY[o.res].r.res_id] = true;
     var list = servers(s);
@@ -1157,18 +1005,17 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
         var b = rs[j]; if (!b) return false;
         if (fp && !(famMatch(fp[0], r.section) && b.param === fp.slice(1).join('|'))) return false;
         if (s.show === 'problems') return isDev(b);
-        if (s.show === 'overridden') return !!(b.overrides && b.overrides.length);
-        if (s.show === 'xregion') return !!b.xr;
         return true;
       });
     }))));
   }
   function paramsCsv() {   // what is on screen
     var s = pState(), o = hp();
-    if (pv() === 'group') {
-      var gs = o.grp && GBY[o.grp] ? [GBY[o.grp]] : pGroups(s);
-      return csvText([['Account', 'Region', 'Type', 'Parameter group', 'Family', 'Default group', 'Non-default', 'Problems', 'Used by', 'Error']].concat(gs.map(function (g) {
-        return [g.account, g.region, g.kind, g.name, g.family || '', g.is_default ? 'yes' : 'no', String(g.nondefault), String(groupProblems(g)), g.used_by.map(function (u) { return u.name; }).join(' '), g.error || ''];
+    if (o.grp) {   // one group's values, as shown
+      var g = GBY[o.grp];
+      return csvText([['Account', 'Region', 'Level', 'Parameter group', 'Family', 'Parameter', 'Value', 'Set by', 'Allowed values']].concat(!g ? [] : groupKeys(g).map(function (k) {
+        var p = g.values[k];
+        return [g.account, g.region, g.kind, g.name, g.family || '', k, p.v == null ? '' : p.v, p.src === 'user' ? 'You (changed from default)' : 'AWS', p.allowed || ''];
       })));
     }
     if (s.bparam && BLON) {
@@ -1182,15 +1029,14 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
     }
     return csvText([CSVCOLS.parameters || []].concat([].concat.apply([], visRows(s).map(function (r) {
       var keys = Object.keys(r.values);
-      return keys.filter(function (k) { return s.show === 'changed' ? r.values[k].nondef : s.show === 'problems' ? pStatus(r, k).c === 'bad' : true; }).map(function (k) { return PCSV[r._i][keys.indexOf(k)]; });
+      return keys.filter(function (k) { return s.show === 'problems' ? pStatus(r, k).c === 'bad' : true; }).map(function (k) { return PCSV[r._i][keys.indexOf(k)]; });
     }))));
   }
-  Object.keys(XF).forEach(function (k) { XF[k].addEventListener('change', function () { pSet({ res: '' }); }); });
-  XQ.addEventListener('input', function () { pSet({ pq: XQ.value }, true); });
-  XQ.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); XQ.value = ''; pSet({ pq: '' }, true); } });
-  ['resource', 'group'].forEach(function (m) { $('pv-' + m).addEventListener('click', function () { pSet({ pv: m === 'resource' ? '' : m, grp: '', res: '' }); }); });
-  $('xclear').addEventListener('click', function () { XQ.value = ''; Object.keys(XF).forEach(function (k) { XF[k].value = ''; }); go({ tab: 'parameters', pv: hp().pv === 'group' ? 'group' : '' }); });
-  $('px-csv').addEventListener('click', function () { var s = pState(); download(fname('parameters' + (pv() === 'group' ? '_group' : s.bparam && BLON ? '_' + s.bparam.replace(/[^A-Za-z0-9_.-]+/g, '_') : '')), paramsCsv()); });
+  Object.keys(XF).forEach(function (k) { XF[k].addEventListener('change', function () { pSet({ res: '', grp: '' }); }); });
+  XQ.addEventListener('input', function () { pSet({ pq: XQ.value, grp: '' }, true); });
+  XQ.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); XQ.value = ''; pSet({ pq: '', grp: '' }, true); } });
+  $('xclear').addEventListener('click', function () { XQ.value = ''; Object.keys(XF).forEach(function (k) { XF[k].value = ''; }); go({ tab: 'parameters' }); });
+  $('px-csv').addEventListener('click', function () { var s = pState(); download(fname('parameters' + (hp().grp && GBY[hp().grp] ? '_group_' + GBY[hp().grp].name.replace(/[^A-Za-z0-9_.-]+/g, '_') : s.bparam && BLON ? '_' + s.bparam.replace(/[^A-Za-z0-9_.-]+/g, '_') : '')), paramsCsv()); });
   $('px-bcsv').addEventListener('click', function () { download(fname('baseline'), baselineCsv()); });
   $('tab-parameters').addEventListener('click', function () { go({ tab: 'parameters', id: hp().id }); });
   (function () {
@@ -1221,17 +1067,15 @@ tr.srow.s-fail td:first-child{box-shadow:inset 3px 0 0 var(--bad)}tr.sdrow>td{ba
           h('td', { text: r.engine + ' ' + r.version }), h('td', { text: acctLabel(r.account) }),
           h('td', { text: r.type === 'global' ? r.regions.join(', ') : r.region }), h('td', null, statusPill(r.status)),
           h('td', null, v(r.class)), h('td', null, r.endpoint ? h('code', { text: r.endpoint }) : dash()),
-          h('td', null, r.pending_total ? h('a', { cls: 'pbadge', href: pendHash(r), onclick: function (e) { e.stopPropagation(); } }, String(r.pending_total)) : ''));
+          h('td', null, r.pending_total ? h('span', { cls: 'pbadge', title: 'Open the card to see the pending actions' }, String(r.pending_total)) : ''));
       })))));
   }
   function render() {
     var o = hp(), view = $('view');
     $('tab-inventory').setAttribute('aria-selected', String(o.tab === 'inventory'));
-    $('tab-pending').setAttribute('aria-selected', String(o.tab === 'pending'));
     $('tab-insights').setAttribute('aria-selected', String(o.tab === 'insights'));
     $('tab-parameters').setAttribute('aria-selected', String(o.tab === 'parameters'));
-    $('inv-toolbar').hidden = o.tab !== 'inventory'; $('pm-toolbar').hidden = o.tab !== 'pending'; $('in-toolbar').hidden = o.tab !== 'insights'; $('px-toolbar').hidden = o.tab !== 'parameters';
-    if (o.tab === 'pending') { closeSugg(); renderPending(o); return; }
+    $('inv-toolbar').hidden = o.tab !== 'inventory'; $('in-toolbar').hidden = o.tab !== 'insights'; $('px-toolbar').hidden = o.tab !== 'parameters';
     if (o.tab === 'insights') { closeSugg(); renderInsights(); return; }
     if (o.tab === 'parameters') { closeSugg(); renderParams(o); return; }
     var r = current();

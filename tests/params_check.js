@@ -50,8 +50,8 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
       txt: [...document.querySelectorAll('#view code')].map(e => e.textContent).find(t => /onerror/.test(t)) || ''}));
     ok(hostile.pw === 0 && hostile.img === 0 && hostile.scripts === 3 && hostile.txt.includes('<img src=x onerror'), 'xss: hostile parameter value shown as text: ' + JSON.stringify(hostile));
     const r0 = D.baseline && D.baseline.rule_list && D.baseline.rule_list[0];
-    await nav('#tab=parameters&pv=group&pq=onerror'); if (r0) await nav('#tab=parameters&bp=' + encodeURIComponent(r0.family + '|' + r0.param));
-    ok(await g.evaluate(() => (window.__pwned || 0) === 0 && document.querySelectorAll('img').length === 0), 'xss: group + baseline parameter views inert');
+    await nav('#tab=parameters&grp=' + encodeURIComponent(P.groups[0].gid) + '&pq=onerror'); if (r0) await nav('#tab=parameters&bp=' + encodeURIComponent(r0.family + '|' + r0.param));
+    ok(await g.evaluate(() => (window.__pwned || 0) === 0 && document.querySelectorAll('img').length === 0), 'xss: one-group + baseline parameter views inert');
   } else if (process.env.NOTCOL) {
     const s = await vis(), notes = await g.evaluate(() => [...document.querySelectorAll('#px-notes')].map(e => e.textContent).join(' '));
     ok(/not collected for account 222222222222/.test(notes), 'merge note: not collected for account X: ' + notes);
@@ -59,7 +59,9 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   } else {
     ok(P.collected && R.length > 0, 'data has parameters');
     const tb = await g.evaluate(() => [...document.getElementById('px-toolbar').querySelectorAll('input,select')].filter(e => !e.hidden).map(e => e.getAttribute('aria-label')));
-    ok(JSON.stringify(tb) === JSON.stringify(['Search parameters', 'Account', 'Region', 'Engine', ...(R.some(r => r.global) ? ['Global cluster'] : []), ...(BLON ? ['Baseline parameter'] : []), 'Show']), 'filter row (Level hidden in By resource): ' + tb);
+    ok(JSON.stringify(tb) === JSON.stringify(['Search parameters', 'Account', 'Region', 'Engine', ...(R.some(r => r.global) ? ['Global cluster'] : []), ...(BLON ? ['Baseline parameter'] : []), 'Show']), 'filter row (no Level): ' + tb);
+    ok(await g.evaluate(() => !document.getElementById('pv-resource') && !document.getElementById('pv-group') && !document.querySelector('#px-toolbar .seg') && !document.getElementById('xf-level')), 'no By resource / By parameter group buttons, no Level dropdown');
+    ok(await g.evaluate(() => [...document.querySelectorAll('#xf-show option')].map(o => o.value + '=' + o.textContent).join('|')) === '=Show: all|problems=Show: problems only', 'Show: only all / problems only');
     ok(await g.evaluate(() => !document.querySelector('.cmp,.cmpbox') && !/cmp=/.test(location.hash)), 'compare links removed');
     ok(await g.evaluate(() => /fails the baseline/.test(document.getElementById('px-legend').textContent) && /doesn't apply/.test(document.getElementById('px-legend').textContent)), 'one-line legend');
     let s = await vis();
@@ -96,10 +98,6 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     await g.click('#px-csv'); await sleep(100); d = await lastDl();
     const nprob = SV.filter(r => sdev(r) > 0).reduce((a, s0) => a + rowsOf(s0).reduce((x, r) => x + Object.keys(r.values).filter(k => r.bl && r.bl.results.some(b => b.param === k && (b.status === 'fail' || b.status === 'missing'))).length, 0), 0);
     ok(d.text.trim().split('\r\n').length === nprob + 1 && !/(^|,)"?[=+@-][A-Za-z(]/m.test(d.text), 'CSV = failing values of the visible servers, formula-guarded: ' + nprob);
-    await sel('#xf-show', 'changed'); s = await vis();
-    ok(ids(s) === SV.filter(r => rowsOf(r).some(x => Object.values(x.values).some(v => v.nondef))).map(r => r.res_id).sort().join(), 'Show changed from default');
-    await sel('#xf-show', 'overridden'); s = await vis();
-    ok(ids(s) === SV.filter(r => r.bl && r.bl.overridden > 0).map(r => r.res_id).sort().join(), 'Show overridden at instance');
     await sel('#xf-show', '');
     // engine: Aurora PostgreSQL and RDS PostgreSQL listed separately
     const eng = await g.evaluate(() => [...document.querySelectorAll('#xf-engine option')].map(o => [o.value, o.textContent]));
@@ -122,35 +120,41 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     ok(s.every(x => SV.find(r => r.res_id === x.id).account === acc) && /pa=/.test(await g.evaluate(() => location.hash)) && /pq=/.test(await g.evaluate(() => location.hash)), 'search + account combine, kept in the hash');
     await g.click('#xclear'); await sleep(150);
     ok(await g.evaluate(() => location.hash === '#tab=parameters' && document.getElementById('px-q').value === ''), 'Clear resets search + filters');
-    // card -> group view and group view -> resource, both ways
+    // card -> one parameter group's values -> used-by -> server row
     const m = R.find(r => r.type === 'member' && r.instance_group) || R.find(r => r.instance_group);
     await nav('#id=' + encodeURIComponent(m.res_id));
     const grpn = m.instance_group;
     const gl = await g.evaluate(() => [...document.querySelectorAll('#card a.pglink')].map(a => a.getAttribute('data-grp')));
     ok(gl.includes(grpn), 'card links to its parameter group: ' + gl);
     await g.click('#card a.pglink[data-grp="' + grpn + '"]'); await sleep(250);
-    const users = P.groups.find(x => x.gid === grpn).used_by.map(u => u.name);
-    let gv = await g.evaluate(() => ({h: decodeURIComponent(location.hash), rows: document.querySelectorAll('#px-groups tbody tr').length, used: [...document.querySelectorAll('#px-groups tbody a.ulink')].map(a => a.textContent), gvals: !!document.getElementById('px-gvals'),
-      cols: [...document.querySelectorAll('#px-groups thead th')].map(t => t.textContent).join('|'), lv: !document.getElementById('xf-level').hidden}));
-    ok(/pv=group/.test(gv.h) && gv.rows === 1 && gv.gvals && users.every(u => gv.used.includes(u)) && gv.cols === 'Group|Level|Family|Account|Region|Changed|Problems|Used by' && gv.lv, 'group view opened from the card (Level shown): ' + JSON.stringify(gv));
-    await g.evaluate(n => [...document.querySelectorAll('#px-groups tbody a.ulink')].find(a => a.textContent === n).click(), m.name); await sleep(250);
-    ok(await g.evaluate(() => { const e = document.querySelector('tr.srow.hlres'); return e && e.getAttribute('aria-expanded') === 'true'; }) && SV.length > 0, 'group used-by link opens its server row in By resource');
-    await nav('#tab=parameters&pv=group');
-    gv = await g.evaluate(() => ({rows: document.querySelectorAll('#px-groups tbody tr').length, def: document.querySelectorAll('#px-groups .p-warn').length}));
-    ok(gv.rows === P.groups.length && gv.def === P.groups.filter(x => x.is_default).length, 'group view: every group, default groups flagged: ' + JSON.stringify(gv));
-    await sel('#xf-level', 'cluster');
-    ok(await g.evaluate(() => document.querySelectorAll('#px-groups tbody tr').length) === P.groups.filter(x => x.kind === 'cluster').length, 'group view + Level cluster');
-    await sel('#xf-level', '');
-    if (shots) await g.screenshot({path: path.join(shots, '07_by_group.png'), fullPage: false});
+    const G = P.groups.find(x => x.gid === grpn), users = G.used_by.map(u => u.name);
+    const wantK = Object.keys(G.values).filter(k => (P.list[G.section] || []).includes(k));
+    const gd = () => g.evaluate(() => ({h: decodeURIComponent(location.hash), gvals: !!document.getElementById('px-gvals'), groups: !!document.getElementById('px-groups'), servers: !!document.getElementById('px-servers'),
+      used: [...document.querySelectorAll('#px-gused a.ulink')].map(a => a.textContent), cols: [...document.querySelectorAll('#px-gvals thead th')].map(t => t.textContent).join('|'),
+      ks: [...document.querySelectorAll('#px-gvals tbody tr')].map(tr => tr.cells[0].textContent), head: (document.getElementById('px-ghead') || {}).textContent || '', back: !!document.getElementById('px-back')}));
+    let gv = await gd();
+    ok(/grp=/.test(gv.h) && !/pv=group/.test(gv.h) && gv.gvals && !gv.groups && !gv.servers && gv.head.includes(G.name) && gv.back, 'group name opens that one group\'s values (no group list): ' + JSON.stringify(gv));
+    ok(users.every(u => gv.used.includes(u)) && gv.cols === 'Parameter|Value|Set by|Allowed values' && gv.ks.join() === wantK.join(), 'one group: used by + Parameter / Value / Set by / Allowed values: ' + JSON.stringify(gv.ks));
+    if (shots) await g.screenshot({path: path.join(shots, '07_one_group.png'), fullPage: false});
     await g.click('#px-csv'); await sleep(100); d = await lastDl();
-    ok(/_parameters_group\.csv$/.test(d.name) && d.text.trim().split('\r\n').length === P.groups.length + 1, 'group CSV');
+    ok(d.name.endsWith('_parameters_group_' + G.name.replace(/[^A-Za-z0-9_.-]+/g, '_') + '.csv') && d.text.trim().split('\r\n').length === wantK.length + 1 && /^.*Account,Region,Level,Parameter group,Family,Parameter,Value,Set by,Allowed values/.test(d.text), 'one group CSV: ' + d.name);
+    await g.evaluate(n => [...document.querySelectorAll('#px-gused a.ulink')].find(a => a.textContent === n).click(), m.name); await sleep(250);
+    ok(await g.evaluate(() => { const e = document.querySelector('tr.srow.hlres'); return e && e.getAttribute('aria-expanded') === 'true'; }) && SV.length > 0, 'group used-by link opens its server row in By resource');
+    await nav('#tab=parameters&pv=group&grp=' + encodeURIComponent(grpn));
+    ok((await gd()).gvals, 'old pv=group&grp= link opens that one group');
+    await nav('#tab=parameters&pv=group');
+    ok(await g.evaluate(() => document.querySelectorAll('#px-servers tr.srow').length) === SV.length, 'old pv=group link (no group) opens the server list');
+    await nav('#tab=parameters&grp=' + encodeURIComponent(grpn)); await g.click('#px-back'); await sleep(200);
+    ok(await g.evaluate(() => location.hash === '#tab=parameters' && !!document.getElementById('px-servers')), 'All servers returns to the server list');
+    await nav('#tab=parameters&sh=changed'); s = await vis();
+    ok(s.length === SV.length && await g.evaluate(() => document.getElementById('xf-show').value === ''), 'old sh=changed link falls back to Show: all');
     const cl = R.find(r => r.type === 'cluster');
     if (cl) { await nav('#id=' + encodeURIComponent(cl.res_id));
       ok(await g.evaluate(() => [...document.querySelectorAll('#card a.pglink')].some(a => /\|cluster\|/.test(a.getAttribute('data-grp')))), 'cluster card links to the cluster parameter group'); }
     ok(await g.evaluate(() => /parameter step [\d.]+ s/.test(document.body.textContent)), 'footer: parameter step time');
     // mobile
     await g.setViewport({width: 390, height: 844, isMobile: true});
-    for (const h of ['#tab=parameters', '#tab=parameters&pv=group', '#tab=parameters&res=' + encodeURIComponent(c1.res_id)]) { await nav(h);
+    for (const h of ['#tab=parameters', '#tab=parameters&grp=' + encodeURIComponent(grpn), '#tab=parameters&res=' + encodeURIComponent(c1.res_id)]) { await nav(h);
       ok(await g.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, 'mobile: no sideways scroll ' + h); }
     if (shots) await g.screenshot({path: path.join(shots, '08_mobile.png'), fullPage: false});
   }

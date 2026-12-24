@@ -149,127 +149,36 @@ function parseCsv(t) {   // RFC 4180 parser (test oracle)
   r.f_q = await type('orders-3'); ok(r.f_q.rows.join() === 'orders-3,orders-aurora', 'search narrows the filtered list (exact name first, then its cluster): ' + r.f_q.rows);
   await g.click('#clear'); await sleep(100); ok((await st()).rows.length === r.init.rows.length, 'clear resets search + filters');
 
-  // ================= v1.1: Pending maintenance tab =================
+  // ================= Pending maintenance: no tab; kept on cards, list column, header chip =================
   const S110 = process.env.SHOTS_V110, CSVD = process.env.CSV_DIR;
-  const ps = () => g.evaluate(() => ({
-    hash: decodeURIComponent(location.hash),
-    tabInv: document.getElementById('tab-inventory').getAttribute('aria-selected'),
-    tabPm: document.getElementById('tab-pending').getAttribute('aria-selected'),
-    invBar: document.getElementById('inv-toolbar').getClientRects().length > 0, pmBar: document.getElementById('pm-toolbar').getClientRects().length > 0,
-    rows: [...document.querySelectorAll('#pm-table tbody tr')].map(t => t.querySelector('td:nth-child(3)').textContent),
-    urg: [...document.querySelectorAll('#pm-table tbody tr')].map(t => t.dataset.urgency),
-    hl: document.querySelectorAll('#pm-table tbody tr.hl').length,
-    stats: [...document.querySelectorAll('#pm-counts .stat b')].map(b => b.textContent).join(),
-    on: [...document.querySelectorAll('#pm-counts .stat.on')].map(b => b.id).join(),
-    shown: (document.getElementById('pm-shown') || {}).textContent || ''}));
   const lastDl = () => g.evaluate(async () => {
     const d = window.__dl[window.__dl.length - 1]; if (!d) return null;
     const b = window.__blobOf[d.href]; return {n: window.__dl.length, name: d.name, type: b.type, bytes: Array.from(new Uint8Array(await b.arrayBuffer()))};
   });
-  const sel = async (id, v) => { await g.select(id, v); await sleep(120); return ps(); };
-  const sortBy = async k => { await g.click('#pm-table th[data-key="' + k + '"] button'); await sleep(120); return ps(); };
-  const ALL5 = 'hr-sqlserver,orders-2,crm-pg,orders-aurora,qa-mysql';
-
   await g.evaluate(() => { location.hash = ''; }); await sleep(100);
-  r.t0 = await ps(); ok(r.t0.tabInv === 'true' && r.t0.tabPm === 'false' && r.t0.invBar && !r.t0.pmBar, 'tabs: Inventory active by default');
-  ok(await g.evaluate(() => document.getElementById('tab-pending-n').textContent) === '5', 'Pending tab shows the action count');
+  r.tabs = await g.evaluate(() => [...document.querySelectorAll('nav.tabs .tab')].map(t => t.id).join());
+  ok(r.tabs === 'tab-inventory,tab-insights,tab-parameters', 'tabs: Inventory, Insights, Parameters (no Pending maintenance tab): ' + r.tabs);
+  ok(await g.evaluate(() => !document.getElementById('tab-pending') && !document.getElementById('pm-toolbar') && !document.getElementById('pm-table')), 'Pending maintenance tab, toolbar and table removed');
+  ok(await g.evaluate(() => document.getElementById('tab-inventory').getAttribute('aria-selected') === 'true'), 'tabs: Inventory active by default');
+  r.chip = await g.evaluate(() => [...document.querySelectorAll('#counts .chip')].map(c => c.textContent).find(t => /with pending maintenance/.test(t)) || '');
+  ok(/^5 with pending maintenance$/.test(r.chip.trim()), 'header chip "with pending maintenance" kept: ' + r.chip);
   r.listBadge = await g.evaluate(() => [...document.querySelectorAll('#list tbody tr')].filter(t => t.querySelector('.pbadge')).map(t => t.querySelector('td:nth-child(2)').textContent + ':' + t.querySelector('.pbadge').textContent).sort().join());
-  ok(r.listBadge === 'crm-pg:1,hr-sqlserver:1,orders-2:1,orders-aurora:2,qa-mysql:1', 'inventory list: pending count column: ' + r.listBadge);
-  await g.click('#tab-pending'); await sleep(150);
-  r.t1 = await ps();
-  ok(r.t1.hash === '#tab=pending' && r.t1.tabPm === 'true' && r.t1.pmBar && !r.t1.invBar, 'Pending tab: hash + toolbar swap: ' + r.t1.hash);
-  ok(r.t1.rows.join() === ALL5, 'one row per action, most urgent first: ' + r.t1.rows);
-  ok(r.t1.urg.join() === 'past_due,lt7,lt30,later,no_date', 'every urgency bucket present: ' + r.t1.urg);
-  ok(r.t1.stats === '5,1,1,2', 'count strip: total / past due / 7 d / 30 d: ' + r.t1.stats);
-  t = await g.evaluate(() => document.getElementById('pm-table').innerText);
-  ok(/ca-certificate-rotation/.test(t) && /Rotate CA to "rds-ca-rsa2048-g1", restart required/.test(t) && /next-maintenance/.test(t), 'action, description, opt-in shown');
-  ok(/2026-10-14 06:30 UTC\s+·\s+2026-10-14 12:00 IST\s+\(3 d ago\)/.test(t) && /2027-01-15 06:30 UTC\s+·\s+2027-01-15 12:00 IST/.test(t), 'apply dates in UTC + IST with relative days');
-  ok(/sat:21:00-sat:21:30 UTC\s+sun:02:30-sun:03:00 IST\s+next: 2026-10-17 21:00 UTC\s+·\s+2026-10-18 02:30 IST/.test(t), 'next maintenance window in UTC + IST');
-  r.heads = await g.evaluate(() => [...document.querySelectorAll('#pm-table th')].map(x => x.textContent).join('|'));
-  ok(r.heads === 'Account|Region|Resource|Type|Action|Description|Auto-applied after|Forced apply|Opt-in status|Current apply|Next maintenance window|Urgency', 'pending columns: ' + r.heads);
-  r.types = await g.evaluate(() => [...document.querySelectorAll('#pm-table tbody tr td:nth-child(4)')].map(x => x.textContent).join());
-  ok(r.types === 'INSTANCE,MEMBER,INSTANCE,CLUSTER,INSTANCE', 'resource type column: ' + r.types);
-  if (S110) await g.screenshot({path: path.join(S110, '01_pending_tab.png'), fullPage: true});
-  await g.reload(); await sleep(200); ok((await ps()).rows.join() === ALL5, 'reload keeps the Pending tab');
-
-  // filters + search
-  r.pf1 = await sel('#pf-account', '222222222222'); ok(r.pf1.rows.join() === 'qa-mysql', 'pending account filter');
-  r.pf2 = await sel('#pf-region', 'ap-south-1'); ok(r.pf2.rows.join() === 'qa-mysql', 'pending region filter');
-  await sel('#pf-account', ''); await sel('#pf-region', '');
-  r.pf3 = await sel('#pf-action', 'db-upgrade'); ok(r.pf3.rows.join() === 'orders-aurora,qa-mysql', 'action type filter: ' + r.pf3.rows);
-  await sel('#pf-action', '');
-  r.pf4 = await sel('#pf-urgency', 'past_due'); ok(r.pf4.rows.join() === 'hr-sqlserver' && r.pf4.on === 'st-past', 'urgency filter: past due');
-  r.pf5 = await sel('#pf-urgency', 'no_date'); ok(r.pf5.rows.join() === 'qa-mysql', 'urgency filter: no date');
-  await sel('#pf-urgency', '');
-  await g.click('#st-30d'); await sleep(120); r.pf6 = await ps();
-  ok(r.pf6.rows.join() === 'orders-2,crm-pg' && r.pf6.on === 'st-30d' && /Showing 2 of 5/.test(r.pf6.shown), 'count strip click filters (within 30 days): ' + r.pf6.rows);
-  if (S110) await g.screenshot({path: path.join(S110, '02_pending_filtered.png'), fullPage: true});
-  await g.click('#st-30d'); await sleep(120); ok((await ps()).rows.length === 5, 'clicking the active count again clears it');
-  const ptype = async v => { await g.click('#pq'); await g.evaluate(() => { document.getElementById('pq').value = ''; }); await g.keyboard.type(v); await sleep(150); return ps(); };
-  ok((await ptype('certificate')).rows.join() === 'hr-sqlserver', 'pending text search (description)');
-  ok((await ptype('nonprod')).rows.join() === 'qa-mysql', 'pending text search (profile)');
-  ok((await ptype('system-update us-east-1')).rows.join() === 'orders-2,crm-pg', 'pending text search (multi-token)');
-  r.pnone = await ptype('zz-nothing'); ok(r.pnone.rows.length === 0 && await g.$('#pm-none') !== null, 'pending: no-match empty state');
-  await g.click('#pclear'); await sleep(120); ok((await ps()).rows.join() === ALL5, 'pending Clear resets');
-
-  // sort
-  r.so1 = await sortBy('resource'); ok(r.so1.rows.join() === 'crm-pg,hr-sqlserver,orders-2,orders-aurora,qa-mysql', 'sort by resource asc: ' + r.so1.rows);
-  r.so2 = await sortBy('resource'); ok(r.so2.rows.join() === 'qa-mysql,orders-aurora,orders-2,hr-sqlserver,crm-pg', 'sort by resource desc');
-  ok(await g.evaluate(() => document.querySelector('#pm-table th[data-key="resource"]').getAttribute('aria-sort')) === 'descending', 'aria-sort on sorted column');
-  r.so3 = await sortBy('forced'); ok(r.so3.rows.join() === 'hr-sqlserver,crm-pg,orders-aurora,orders-2,qa-mysql', 'sort by forced apply asc, empty last: ' + r.so3.rows);
-  r.so4 = await sortBy('forced'); ok(r.so4.rows.join() === 'orders-aurora,crm-pg,hr-sqlserver,orders-2,qa-mysql', 'sort by forced apply desc, empty still last: ' + r.so4.rows);
-  r.so5 = await sortBy('urgency'); ok(r.so5.rows.join() === ALL5, 'sort by urgency');
-  r.so6 = await sortBy('account'); ok(r.so6.rows[4] === 'qa-mysql', 'sort by account');
-  const allKeys = await g.evaluate(() => [...document.querySelectorAll('#pm-table th')].map(x => x.dataset.key));
-  let sortedAll = true; for (const k of allKeys) { const a = await sortBy(k); if (a.rows.length !== 5) sortedAll = false; }
-  ok(allKeys.length === 12 && sortedAll, 'every column sorts');
-
-  // CSV export from the Pending tab (filtered + sorted)
-  await g.click('#pclear'); await sleep(120);
-  await g.click('#pm-csv'); await sleep(150);
-  r.dl1 = await lastDl();
-  ok(r.dl1 && r.dl1.name === path.basename(file).replace(/\.html$/, '_pending.csv') && /text\/csv/.test(r.dl1.type), 'pending CSV: file name + type: ' + (r.dl1 && r.dl1.name));
-  const b1 = Buffer.from(r.dl1.bytes);
-  ok(b1[0] === 0xef && b1[1] === 0xbb && b1[2] === 0xbf, 'pending CSV: UTF-8 BOM');
-  const t1 = b1.toString('utf8').slice(1);
-  ok(t1.endsWith('\r\n') && t1.split('\r\n').length === 7 && !/[^\r]\n/.test(t1), 'pending CSV: CRLF, header + 5 rows');
-  ok(/,"Rotate CA to ""rds-ca-rsa2048-g1"", restart required",/.test(t1) && /,-3,past due,/.test(t1), 'pending CSV: RFC 4180 quoting; numbers not guarded');
-  const rows1 = parseCsv(t1);
-  ok(rows1[0][0] === 'Account' && rows1[0].length === 19 && rows1.every(x => x.length === 19), 'pending CSV: 19 columns on every row');
-  ok(rows1.slice(1).map(x => x[3]).join() === ALL5 && rows1[1][18] === ids['hr-sqlserver'], 'pending CSV: rows in table order');
-  if (CSVD) {
-    const f = fs.readdirSync(CSVD).find(x => /_\d{8}_\d{6}_pending\.csv$/.test(x));
-    ok(f && Buffer.compare(fs.readFileSync(path.join(CSVD, f)), b1) === 0, 'pending CSV from the page == --csv file, byte for byte');
-  }
-  await g.click('#st-30d'); await sleep(100); await sortBy('resource'); await sortBy('resource');
-  await g.click('#pm-csv'); await sleep(150);
-  r.dl2 = await lastDl(); const rows2 = parseCsv(Buffer.from(r.dl2.bytes).toString('utf8').slice(1));
-  ok(r.dl2.n === 2 && rows2.length === 3 && rows2[1][3] === 'orders-2' && rows2[2][3] === 'crm-pg', 'pending CSV exports the filtered + sorted rows: ' + rows2.slice(1).map(x => x[3]));
-  await g.click('#pclear'); await sleep(120);
-
-  // badge -> Pending tab, back, resource link
+  ok(r.listBadge === 'crm-pg:1,hr-sqlserver:1,orders-2:1,orders-aurora:2,qa-mysql:1', 'inventory list: pending count column kept: ' + r.listBadge);
+  ok(await g.evaluate(() => document.querySelectorAll('#list a.pbadge').length === 0), 'list pending counts are not links to a removed tab');
   await g.evaluate(id => { location.hash = '#id=' + encodeURIComponent(id); }, ids['orders-aurora']); await sleep(150);
-  ok((await st()).title === 'orders-aurora' && (await ps()).tabInv === 'true', 'old #id= link still opens the Inventory card');
-  r.badge = await g.evaluate(() => { const b = document.getElementById('pending-badge'); return b ? b.textContent : null; });
-  ok(r.badge === '2 pending', 'cluster card badge counts cluster + member actions: ' + r.badge);
+  r.badge = await g.evaluate(() => { const b = document.getElementById('pending-badge'); return b ? b.tagName + ':' + b.textContent : null; });
+  ok(r.badge === 'SPAN:2 pending', 'cluster card badge kept, counts cluster + member actions, not a link: ' + r.badge);
+  r.cardPend = await g.evaluate(() => { const sec = [...document.querySelectorAll('.sec')].find(x => /^Pending maintenance/.test(x.querySelector('h3').textContent)); return sec ? sec.querySelectorAll('tbody tr').length : -1; });
+  ok(r.cardPend === 2, 'cluster card lists its pending actions (cluster + member): ' + r.cardPend);
   if (S110) await g.screenshot({path: path.join(S110, '03_card_with_badge.png'), fullPage: false});
-  await g.click('#pending-badge'); await sleep(150); r.b1 = await ps();
-  ok(r.b1.hash === '#tab=pending&id=' + ids['orders-aurora'] + '&res=' + ids['orders-aurora'] && r.b1.tabPm === 'true', 'badge jumps to the Pending tab: ' + r.b1.hash);
-  ok(r.b1.rows.join() === 'orders-2,orders-aurora' && r.b1.hl === 2 && await g.$('#res-note') !== null, "badge shows only that resource's rows (incl. members): " + r.b1.rows);
-  await g.reload(); await sleep(200); ok((await ps()).rows.join() === 'orders-2,orders-aurora', 'resource filter survives reload');
-  await g.goBack(); await sleep(150); ok((await st()).title === 'orders-aurora', 'browser Back returns to the card');
-  await g.goForward(); await sleep(150);
-  await g.click('#res-clear'); await sleep(150); r.b2 = await ps();
-  ok(r.b2.rows.length === 5 && r.b2.hash === '#tab=pending&id=' + ids['orders-aurora'], 'Show all drops the resource filter, keeps the selection');
-  await g.click('#tab-inventory'); await sleep(150);
-  ok((await st()).title === 'orders-aurora' && (await ps()).hash === '#id=' + ids['orders-aurora'], 'Inventory tab returns to the selected card');
   await go(ids['hr-sqlserver']); ok(await g.evaluate(() => document.getElementById('pending-badge').textContent) === '1 pending', 'instance card badge');
+  r.cardPend2 = await g.evaluate(() => { const sec = [...document.querySelectorAll('.sec')].find(x => /^Pending maintenance/.test(x.querySelector('h3').textContent)); return sec ? /ca-certificate-rotation/.test(sec.innerText) : false; });
+  ok(r.cardPend2, 'instance card lists its pending action');
   await go(ids['ledger-maz']); ok(await g.$('#pending-badge') === null, 'no badge without pending actions');
-  await g.click('#tab-pending'); await sleep(150);
-  await g.click('#pm-table tbody tr[data-res="' + ids['crm-pg'] + '"] a'); await sleep(150);
-  ok((await st()).title === 'crm-pg' && (await ps()).tabInv === 'true', 'resource link in the Pending table opens its card');
-  await g.evaluate(() => { location.hash = '#tab=pending&res=' + encodeURIComponent('arn:aws:rds:xx:0:db:nope'); }); await sleep(150);
-  ok((await ps()).rows.length === 0 && await g.$('#res-note') !== null, 'unknown res= shows nothing, with Show all');
+  await g.evaluate(() => { location.hash = '#tab=pending'; }); await sleep(150);
+  ok(await g.evaluate(() => document.getElementById('tab-inventory').getAttribute('aria-selected') === 'true' && !!document.getElementById('list')), 'old #tab=pending link opens the Inventory list');
+  await g.evaluate(id => { location.hash = '#tab=pending&id=' + encodeURIComponent(id) + '&res=' + encodeURIComponent(id); }, ids['orders-aurora']); await sleep(150);
+  ok((await st()).title === 'orders-aurora', 'old #tab=pending&id= link opens that Inventory card');
   await g.evaluate(() => { location.hash = ''; }); await sleep(100);
 
   // CSV export from the Inventory tab
@@ -302,19 +211,19 @@ function parseCsv(t) {   // RFC 4180 parser (test oracle)
     g2.on('pageerror', e => errs.push('dl page: ' + e.message)); g2.on('console', m => m.type() === 'error' && errs.push('dl page: ' + m.text()));
     const cdp = await g2.target().createCDPSession();
     await cdp.send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: dir});
-    await g2.goto(url + '#tab=pending'); await sleep(200);
-    await g2.click('#pm-csv');
+    await g2.goto(url); await sleep(200);
+    await g2.click('#inv-csv');
     let got = null; for (let i = 0; i < 50 && !got; i++) { await sleep(100); got = fs.readdirSync(dir).find(x => /\.csv$/.test(x)); }
-    ok(got === path.basename(file).replace(/\.html$/, '_pending.csv') && Buffer.compare(fs.readFileSync(path.join(dir, got)), b1) === 0, 'real browser download writes the same CSV: ' + got);
+    ok(got === path.basename(file).replace(/\.html$/, '_inventory.csv') && Buffer.compare(fs.readFileSync(path.join(dir, got)), b3) === 0, 'real browser download writes the same CSV: ' + got);
     await g2.close(); fs.rmSync(dir, {recursive: true, force: true});
   }
 
   // empty state
   if (process.env.EMPTY_HTML) {
     const g3 = await b.newPage(); g3.on('pageerror', e => errs.push('empty page: ' + e.message));
-    await g3.goto('file://' + path.resolve(process.env.EMPTY_HTML) + '#tab=pending'); await sleep(200);
-    r.empty = await g3.evaluate(() => ({e: !!document.getElementById('pm-empty'), n: document.getElementById('tab-pending-n').textContent, s: [...document.querySelectorAll('#pm-counts .stat b')].map(b => b.textContent).join()}));
-    ok(r.empty.e && r.empty.n === '0' && r.empty.s === '0,0,0,0', 'Pending tab empty state');
+    await g3.goto('file://' + path.resolve(process.env.EMPTY_HTML)); await sleep(200);
+    r.empty = await g3.evaluate(() => ({p: !!document.getElementById('tab-pending'), chip: [...document.querySelectorAll('#counts .chip')].some(c => /with pending maintenance/.test(c.textContent)), tabs: document.querySelectorAll('nav.tabs .tab').length}));
+    ok(!r.empty.p && !r.empty.chip && r.empty.tabs === 3, 'empty fleet: no Pending tab, no pending chip');
     await g3.close();
   }
 
@@ -345,14 +254,13 @@ function parseCsv(t) {   // RFC 4180 parser (test oracle)
   ok(await g.evaluate(() => document.documentElement.dataset.theme) === 'dark' && (await st()).title === 'orders-aurora', 'dark mode + selection persist across reload');
   await go(ids['pay-aurora-use1']);
   if (shots) await g.screenshot({path: path.join(shots, '04_dark_mode.png'), fullPage: false});
-  // mobile, dark: Pending tab rows become label / value lists, nothing scrolls sideways
+  // mobile, dark: the Inventory list stays inside the screen
   await g.setViewport({width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2});
-  await g.evaluate(() => { location.hash = '#tab=pending'; }); await sleep(200);
+  await g.evaluate(() => { location.hash = ''; }); await sleep(200);
   r.mob = await g.evaluate(() => ({theme: document.documentElement.dataset.theme, over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    thead: getComputedStyle(document.querySelector('#pm-table thead')).display, td: getComputedStyle(document.querySelector('#pm-table td')).display,
-    lab: getComputedStyle(document.querySelector('#pm-table td'), '::before').content, rows: document.querySelectorAll('#pm-table tbody tr').length}));
-  ok(r.mob.theme === 'dark' && r.mob.over <= 0 && r.mob.thead === 'none' && r.mob.td === 'grid' && r.mob.lab === '"Account"' && r.mob.rows === 5, 'mobile dark: stacked pending rows, no sideways scroll: ' + JSON.stringify(r.mob));
-  if (S110) await g.screenshot({path: path.join(S110, '04_mobile_dark_pending.png'), fullPage: true});
+    tabs: [...document.querySelectorAll('nav.tabs .tab')].map(t => t.id).join(), rows: document.querySelectorAll('#list tbody tr').length}));
+  ok(r.mob.theme === 'dark' && r.mob.over <= 0 && r.mob.tabs === 'tab-inventory,tab-insights,tab-parameters' && r.mob.rows > 0, 'mobile dark: Inventory list, three tabs, no sideways scroll: ' + JSON.stringify(r.mob));
+  if (S110) await g.screenshot({path: path.join(S110, '04_mobile_dark_inventory.png'), fullPage: true});
   await go(ids['orders-aurora']);
   r.mob2 = await g.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   ok(r.mob2 <= 0, 'mobile dark: cluster card has no sideways scroll');
@@ -377,9 +285,8 @@ function parseCsv(t) {   // RFC 4180 parser (test oracle)
       ok(/merged offline/.test(r.mh.foot) && /0 AWS calls/.test(r.mh.foot), 'footer: merged offline, 0 AWS calls');
       if (process.env.SHOTS_V120) {
         await g4.screenshot({path: path.join(process.env.SHOTS_V120, '01_merged_header.png'), fullPage: false});
-        await g4.goto(url + '#tab=pending'); await sleep(250);
-        ok(await g4.evaluate(() => document.body.textContent.includes('vs. merge time')), 'pending note: urgency vs. merge time');
-        await g4.screenshot({path: path.join(process.env.SHOTS_V120, '02_merged_pending.png'), fullPage: true});
+        await g4.goto(url); await sleep(250);
+        await g4.screenshot({path: path.join(process.env.SHOTS_V120, '02_merged_inventory.png'), fullPage: true});
         await g4.setViewport({width: 390, height: 844}); await g4.evaluate(() => localStorage.setItem('mg-theme', 'dark')); await g4.reload(); await sleep(250);
         ok(await g4.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, 'merged mobile: no sideways scroll');
         await g4.screenshot({path: path.join(process.env.SHOTS_V120, '03_merged_mobile_dark.png'), fullPage: true});
